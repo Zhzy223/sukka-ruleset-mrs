@@ -1,0 +1,224 @@
+name: Sync Sukka Ruleset & Deploy Pages
+
+on:
+  schedule:
+    - cron: '15 */4 * * *'
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: Force rebuild even when upstream and builder are unchanged
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - README.md
+      - NOTICE
+      - LICENSE
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: sync-rules-pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      manifest_sha256: ${{ steps.build.outputs.manifest_sha256 }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Clone upstream ruleset
+        run: |
+          set -euo pipefail
+          rm -rf _upstream
+          git clone --depth 1 --branch master https://github.com/SukkaLab/ruleset.skk.moe.git _upstream
+          UPSTREAM_COMMIT=$(git -C _upstream rev-parse HEAD)
+          BUILDER_SHA=$(sha256sum build_rules.py | awk '{print $1}')
+          echo "UPSTREAM_COMMIT=$UPSTREAM_COMMIT" >> "$GITHUB_ENV"
+          echo "BUILDER_SHA=$BUILDER_SHA" >> "$GITHUB_ENV"
+          echo "Upstream commit: $UPSTREAM_COMMIT"
+          echo "Builder SHA-256: $BUILDER_SHA"
+
+      - name: Check whether rebuild is needed
+        id: check
+        env:
+          FORCE_REBUILD: ${{ inputs.force_rebuild || 'false' }}
+        run: |
+          set -euo pipefail
+          should_build=true
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages
+            if [ "$FORCE_REBUILD" != "true" ] && [ "${{ github.event_name }}" != "push" ]; then
+              if git cat-file -e refs/remotes/origin/gh-pages:manifest.json 2>/dev/null; then
+                remote_commit=$(git show refs/remotes/origin/gh-pages:manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("upstream_commit") or "")')
+                remote_builder=$(git show refs/remotes/origin/gh-pages:manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("builder_sha256") or "")')
+                if [ "$remote_commit" = "$UPSTREAM_COMMIT" ] && [ "$remote_builder" = "$BUILDER_SHA" ]; then
+                  should_build=false
+                fi
+              fi
+            fi
+          fi
+          echo "should_build=$should_build" >> "$GITHUB_OUTPUT"
+          echo "should_build=$should_build"
+
+      - name: Download pinned mihomo
+        if: steps.check.outputs.should_build == 'true'
+        run: |
+          set -euo pipefail
+          rm -rf _mihomo
+          mkdir -p _mihomo
+          curl -fsSL -o _mihomo/mihomo-linux-amd64-compatible-v1.19.35.gz \
+            https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-amd64-compatible-v1.19.35.gz
+          echo "798912cbd19709af3851cfa774870c60750f6475d78dbf3379b56c68cd81ed6f  _mihomo/mihomo-linux-amd64-compatible-v1.19.35.gz" | sha256sum -c -
+          gzip -d -f _mihomo/mihomo-linux-amd64-compatible-v1.19.35.gz
+          mv _mihomo/mihomo-linux-amd64-compatible-v1.19.35 _mihomo/mihomo
+          chmod +x _mihomo/mihomo
+          _mihomo/mihomo -v
+
+      - name: Run unit tests
+        if: steps.check.outputs.should_build == 'true'
+        env:
+          UPSTREAM_DIR: _upstream
+          MIHOMO: ./_mihomo/mihomo
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Build and verify rule sets
+        id: build
+        if: steps.check.outputs.should_build == 'true'
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          python3 build_rules.py build --source-dir _upstream --mihomo ./_mihomo/mihomo --out-dir dist --upstream-commit "$UPSTREAM_COMMIT"
+          if [ -f LICENSE ]; then cp LICENSE dist/LICENSE; fi
+          if [ -f NOTICE ]; then cp NOTICE dist/NOTICE; fi
+          python3 build_rules.py verify --out-dir dist
+          MANIFEST_SHA=$(sha256sum dist/manifest.json | awk '{print $1}')
+          echo "manifest_sha256=$MANIFEST_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Publish gh-pages branch
+        if: steps.check.outputs.should_build == 'true'
+        run: |
+          set -euo pipefail
+          cleanup() {
+            git worktree remove --force _gh_pages >/dev/null 2>&1 || rm -rf _gh_pages
+          }
+          trap cleanup EXIT
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf _gh_pages
+          if git show-ref --verify --quiet refs/remotes/origin/gh-pages; then
+            git worktree add --force --detach _gh_pages refs/remotes/origin/gh-pages
+          else
+            git worktree add --force --detach _gh_pages HEAD
+            git -C _gh_pages checkout --orphan gh-pages
+          fi
+          find _gh_pages -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -a dist/. _gh_pages/
+          git -C _gh_pages add -A
+          if [ -n "$(git -C _gh_pages status --porcelain)" ]; then
+            git -C _gh_pages commit -m "Deploy ruleset ${UPSTREAM_COMMIT}"
+            git -C _gh_pages push origin HEAD:gh-pages
+          else
+            echo "gh-pages branch is already up to date"
+          fi
+
+      - name: Configure GitHub Pages
+        if: steps.check.outputs.should_build == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        if: steps.check.outputs.should_build == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build-and-publish
+    if: needs.build-and-publish.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Verify live deployment
+        env:
+          EXPECTED_MANIFEST_SHA: ${{ needs.build-and-publish.outputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import sys
+          import time
+          import urllib.request
+
+          BASE_URL = "https://zhzy223.github.io/sukka-ruleset-mrs"
+          EXPECTED_MANIFEST_SHA = os.environ["EXPECTED_MANIFEST_SHA"]
+          ATTEMPTS = 12
+          DELAY_SECONDS = 5
+
+
+          def fetch(path):
+              url = f"{BASE_URL}/{path}"
+              request = urllib.request.Request(
+                  url,
+                  headers={
+                      "User-Agent": "sukka-ruleset-mrs-smoke/1.0 (+https://github.com/Zhzy223/sukka-ruleset-mrs)",
+                      "Cache-Control": "no-cache",
+                  },
+              )
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  if response.status != 200:
+                      raise RuntimeError(f"{url} returned HTTP {response.status}")
+                  return response.read()
+
+
+          for attempt in range(1, ATTEMPTS + 1):
+              try:
+                  manifest_data = fetch("manifest.json")
+                  actual_manifest_sha = hashlib.sha256(manifest_data).hexdigest()
+                  if actual_manifest_sha != EXPECTED_MANIFEST_SHA:
+                      raise RuntimeError(
+                          f"manifest.json sha256 mismatch (expected {EXPECTED_MANIFEST_SHA}, got {actual_manifest_sha})"
+                      )
+                  manifest = json.loads(manifest_data.decode("utf-8"))
+                  expected = manifest["sha256"]
+                  if not isinstance(expected, dict) or len(expected) != 12:
+                      raise RuntimeError("manifest.json does not list 12 rule files")
+                  for path, expected_sha in sorted(expected.items()):
+                      data = fetch(path)
+                      actual_sha = hashlib.sha256(data).hexdigest()
+                      if actual_sha != expected_sha:
+                          raise RuntimeError(
+                              f"{path}: sha256 mismatch (expected {expected_sha}, got {actual_sha})"
+                          )
+                  print(f"Live smoke check passed on attempt {attempt}: manifest.json and {len(expected)} files match")
+                  break
+              except Exception as exc:
+                  print(f"Live smoke check attempt {attempt}/{ATTEMPTS} failed: {exc}", file=sys.stderr)
+                  if attempt == ATTEMPTS:
+                      raise
+                  time.sleep(DELAY_SECONDS)
+          PY
