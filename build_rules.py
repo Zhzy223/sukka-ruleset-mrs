@@ -3,31 +3,76 @@ import hashlib
 import html
 import ipaddress
 import json
-import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.request
 import uuid
-from collections import Counter
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Callable
+from pathlib import Path, PurePosixPath
 
 
 UPSTREAM_REPO = "https://github.com/SukkaLab/ruleset.skk.moe"
-HTTP_BASE = "https://ruleset.skk.moe"
-HTTP_MAX_BYTES = 2 * 1024 * 1024
-USER_AGENT = "sukka-ruleset-mrs/1.0 (+https://github.com/Zhzy223/sukka-ruleset-mrs)"
-MOBILE_MIN_BYTES = 20_000
-MOBILE_MAX_BYTES = 50_000
+SCHEMA_VERSION = 2
+SIDES = ("Clash", "List")
+LAYERS = ("domainset", "non_ip", "ip")
+MIN_MIHOMO_MRS = 10
+MIN_MIHOMO_TXT = 50
+MIN_SR_CONF = 60
 
-DOMAIN_LABEL_RE = re.compile(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?")
-WILDCARD_LABEL_RE = re.compile(r"[A-Za-z0-9?*-]+")
+DEPRECATED_TITLE = "# Sukka's Ruleset - Deprecated"
+TITLE_PREFIX = "# Sukka's Ruleset - "
+DOMAIN_LABEL_RE = re.compile(r"[A-Za-z0-9_-]+")
+WILDCARD_LABEL_RE = re.compile(r"[A-Za-z0-9_?*-]+")
 SIZE_LINE_RE = re.compile(r"# Size: (\d+)")
+LICENSE_LINE_RE = re.compile(r"# License: (.+)")
 EOF_LINE_RE = re.compile(r"#+ EOF #+")
+HEADER_BAR_RE = re.compile(r"#{3,}")
+ASN_RE = re.compile(r"(?:AS)?\d+")
+PORT_RE = re.compile(r"\d+(?:-\d+)?")
+
+LICENSE_IDS = {
+    "AGPL 3.0": "AGPL-3.0",
+    "CC BY-SA 2.0": "CC BY-SA 2.0",
+}
+
+CLASH_RULE_TYPES = frozenset(
+    {
+        "DOMAIN",
+        "DOMAIN-SUFFIX",
+        "DOMAIN-KEYWORD",
+        "DOMAIN-WILDCARD",
+        "IP-CIDR",
+        "IP-CIDR6",
+        "IP-ASN",
+        "PROCESS-NAME",
+        "DST-PORT",
+        "SRC-PORT",
+        "GEOIP",
+        "AND",
+        "OR",
+        "NOT",
+    }
+)
+SR_RULE_TYPES = frozenset(
+    {
+        "DOMAIN",
+        "DOMAIN-SUFFIX",
+        "DOMAIN-KEYWORD",
+        "DOMAIN-WILDCARD",
+        "IP-CIDR",
+        "IP-CIDR6",
+        "IP-ASN",
+        "USER-AGENT",
+        "PROCESS-NAME",
+        "URL-REGEX",
+        "DEST-PORT",
+        "AND",
+        "OR",
+        "NOT",
+    }
+)
 
 
 class ValidationError(ValueError):
@@ -35,101 +80,122 @@ class ValidationError(ValueError):
 
 
 @dataclass(frozen=True)
-class RuleSetSpec:
-    item: str
-    title: str
-    license_id: str
-    mihomo_output: str
-    mihomo_kind: str
-    sr_output: str | None = None
+class RuleFileSpec:
+    upstream_path: str
+    side: str
+    layer: str
+    stem: str
+    output_path: str
+    behavior: str
+    format: str
+    validation_kind: str
 
 
-RULE_SETS = (
-    RuleSetSpec(
-        "domainset/apple_cdn",
-        "Apple CDN",
-        "AGPL-3.0",
-        "mihomo/domainset/apple_cdn.mrs",
-        "domain",
-        "sr/domainset/apple_cdn.conf",
-    ),
-    RuleSetSpec(
-        "non_ip/lan",
-        "LAN",
-        "AGPL-3.0",
-        "mihomo/non_ip/lan.txt",
-        "classical",
-        "sr/non_ip/lan.conf",
-    ),
-    RuleSetSpec(
-        "non_ip/apple_cn",
-        "Apple China Special Domains",
-        "AGPL-3.0",
-        "mihomo/non_ip/apple_cn.txt",
-        "classical",
-        "sr/non_ip/apple_cn.conf",
-    ),
-    RuleSetSpec(
-        "non_ip/domestic",
-        "Domestic Domains",
-        "AGPL-3.0",
-        "mihomo/non_ip/domestic.txt",
-        "classical",
-        "sr/non_ip/domestic.conf",
-    ),
-    RuleSetSpec(
-        "ip/lan",
-        "LAN",
-        "AGPL-3.0",
-        "mihomo/ip/lan.txt",
-        "classical",
-    ),
-    RuleSetSpec(
-        "ip/domestic",
-        "Mainland China Supplement CIDR",
-        "AGPL-3.0",
-        "mihomo/ip/domestic.txt",
-        "classical",
-    ),
-    RuleSetSpec(
-        "ip/china_ip",
-        "Mainland China IPv4 CIDR",
-        "CC BY-SA 2.0",
-        "mihomo/ip/china_ip.mrs",
-        "ipcidr",
-    ),
-    RuleSetSpec(
-        "ip/china_ip_ipv6",
-        "Mainland China IPv6 CIDR",
-        "CC BY-SA 2.0",
-        "mihomo/ip/china_ip_ipv6.mrs",
-        "ipcidr",
-    ),
-)
+@dataclass(frozen=True)
+class ParsedRuleFile:
+    spec: RuleFileSpec
+    deprecated: bool
+    rows: tuple[str, ...]
+    license: str | None
 
-TARGET_PATHS = tuple(
-    path
-    for spec in RULE_SETS
-    for path in ((spec.mihomo_output, spec.sr_output) if spec.sr_output else (spec.mihomo_output,))
-)
+    @property
+    def rule_count(self) -> int:
+        return len(self.rows)
 
 
 def _sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _validate_domain(value: str, *, label: str, allow_wildcard: bool = False) -> None:
+def spec_for_upstream_path(upstream_path: str) -> RuleFileSpec:
+    parts = PurePosixPath(upstream_path).parts
+    if len(parts) != 3:
+        raise ValidationError(f"{upstream_path}: unexpected upstream path")
+    side, layer, filename = parts
+    if side not in SIDES:
+        raise ValidationError(f"{upstream_path}: unsupported upstream side {side!r}")
+    if layer not in LAYERS:
+        raise ValidationError(f"{upstream_path}: unsupported upstream layer {layer!r}")
+    extension = ".txt" if side == "Clash" else ".conf"
+    if not filename.endswith(extension):
+        raise ValidationError(f"{upstream_path}: expected a {extension} file")
+    stem = filename.removesuffix(extension)
+    if not stem:
+        raise ValidationError(f"{upstream_path}: empty rule set name")
+    if side == "Clash":
+        if layer == "domainset":
+            return RuleFileSpec(
+                upstream_path=upstream_path,
+                side=side,
+                layer=layer,
+                stem=stem,
+                output_path=f"mihomo/domainset/{stem}.mrs",
+                behavior="domain",
+                format="mrs",
+                validation_kind="clash-domain",
+            )
+        if layer == "ip" and stem == "china_ip":
+            return RuleFileSpec(
+                upstream_path=upstream_path,
+                side=side,
+                layer=layer,
+                stem=stem,
+                output_path=f"mihomo/ip/{stem}.mrs",
+                behavior="ipcidr",
+                format="mrs",
+                validation_kind="clash-ipv4-cidr",
+            )
+        if layer == "ip" and stem == "china_ip_ipv6":
+            return RuleFileSpec(
+                upstream_path=upstream_path,
+                side=side,
+                layer=layer,
+                stem=stem,
+                output_path=f"mihomo/ip/{stem}.mrs",
+                behavior="ipcidr",
+                format="mrs",
+                validation_kind="clash-ipv6-cidr",
+            )
+        if layer in ("non_ip", "ip"):
+            return RuleFileSpec(
+                upstream_path=upstream_path,
+                side=side,
+                layer=layer,
+                stem=stem,
+                output_path=f"mihomo/{layer}/{stem}.txt",
+                behavior="classical",
+                format="text",
+                validation_kind="clash-rules",
+            )
+        raise ValidationError(f"{upstream_path}: unsupported Clash layer {layer!r}")
+    behavior = "domain-set" if layer == "domainset" else "rule-set"
+    validation_kind = "list-domainset" if layer == "domainset" else "sr-rules"
+    return RuleFileSpec(
+        upstream_path=upstream_path,
+        side=side,
+        layer=layer,
+        stem=stem,
+        output_path=f"sr/{layer}/{stem}.conf",
+        behavior=behavior,
+        format="conf",
+        validation_kind=validation_kind,
+    )
+
+
+def validate_domain(value: str, *, label: str, allow_wildcard: bool = False) -> None:
     if not value:
         raise ValidationError(f"{label}: empty domain")
     if len(value) > 253:
-        raise ValidationError(f"{label}: domain exceeds 253 characters ({len(value)}): {value[:64]}...")
+        raise ValidationError(
+            f"{label}: domain exceeds 253 characters ({len(value)}): {value[:64]}..."
+        )
     pattern = WILDCARD_LABEL_RE if allow_wildcard else DOMAIN_LABEL_RE
     for part in value.split("."):
         if not part or len(part) > 63 or not pattern.fullmatch(part):
             raise ValidationError(f"{label}: invalid domain {value!r}")
 
 
-def _validate_cidr(value: str, *, version: int, label: str) -> None:
+def validate_cidr(value: str, *, version: int, label: str) -> None:
     try:
         network = ipaddress.ip_network(value, strict=True)
     except ValueError as exc:
@@ -142,134 +208,216 @@ def _validate_cidr(value: str, *, version: int, label: str) -> None:
         raise ValidationError(f"{label}: zero prefix length is not allowed: {value!r}")
 
 
-def _validate_row(spec: RuleSetSpec, side: str, row: str, upstream_path: str) -> None:
+def _validate_rule_row(spec: RuleFileSpec, row: str, upstream_path: str) -> None:
     label = f"{upstream_path}: {row!r}"
-    if spec.item == "domainset/apple_cdn":
-        if side == "list":
-            core = row[1:] if row.startswith(".") else row
-        else:
-            core = row[2:] if row.startswith("+.") else row
-        _validate_domain(core, label=label)
+    kind = spec.validation_kind
+    if kind == "clash-domain":
+        core = row[2:] if row.startswith("+.") else row
+        validate_domain(core, label=label)
         return
-    if spec.item in ("ip/china_ip", "ip/china_ip_ipv6"):
-        version = 4 if spec.item == "ip/china_ip" else 6
-        _validate_cidr(row, version=version, label=label)
+    if kind == "list-domainset":
+        core = row[1:] if row.startswith(".") else row
+        validate_domain(core, label=label)
         return
+    if kind in ("clash-ipv4-cidr", "clash-ipv6-cidr"):
+        version = 4 if kind == "clash-ipv4-cidr" else 6
+        validate_cidr(row, version=version, label=label)
+        return
+
+    allowed_types = CLASH_RULE_TYPES if kind == "clash-rules" else SR_RULE_TYPES
     parts = row.split(",")
     rule_type = parts[0]
-    is_ip = spec.item.startswith("ip/")
-    if rule_type in ("DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-WILDCARD"):
-        if is_ip and rule_type != "DOMAIN":
-            raise ValidationError(f"{label}: {rule_type} is not allowed in ip/* rule sets")
+    if rule_type not in allowed_types:
+        raise ValidationError(f"{label}: disallowed or unknown rule type {rule_type!r}")
+
+    if rule_type in ("DOMAIN", "DOMAIN-SUFFIX"):
         if len(parts) != 2 or not parts[1]:
             raise ValidationError(f"{label}: malformed {rule_type} rule")
-        _validate_domain(parts[1], label=label, allow_wildcard=rule_type == "DOMAIN-WILDCARD")
+        validate_domain(parts[1], label=label)
         return
-    if rule_type == "USER-AGENT":
-        if side != "list" or is_ip:
-            raise ValidationError(f"{label}: USER-AGENT is only allowed in List/*.conf")
+    if rule_type == "DOMAIN-KEYWORD":
         if len(parts) != 2 or not parts[1]:
-            raise ValidationError(f"{label}: malformed USER-AGENT rule")
+            raise ValidationError(f"{label}: malformed DOMAIN-KEYWORD rule")
+        return
+    if rule_type == "DOMAIN-WILDCARD":
+        if len(parts) != 2 or not parts[1]:
+            raise ValidationError(f"{label}: malformed DOMAIN-WILDCARD rule")
+        validate_domain(parts[1], label=label, allow_wildcard=True)
         return
     if rule_type in ("IP-CIDR", "IP-CIDR6"):
-        if not is_ip:
-            raise ValidationError(f"{label}: {rule_type} is only allowed in ip/* rule sets")
         if len(parts) not in (2, 3):
             raise ValidationError(f"{label}: malformed {rule_type} rule")
         if len(parts) == 3 and parts[2] != "no-resolve":
             raise ValidationError(f"{label}: unsupported {rule_type} flag {parts[2]!r}")
         version = 4 if rule_type == "IP-CIDR" else 6
-        _validate_cidr(parts[1], version=version, label=label)
+        validate_cidr(parts[1], version=version, label=label)
+        return
+    if rule_type == "IP-ASN":
+        if len(parts) not in (2, 3):
+            raise ValidationError(f"{label}: malformed IP-ASN rule")
+        if len(parts) == 3 and parts[2] != "no-resolve":
+            raise ValidationError(f"{label}: unsupported IP-ASN flag {parts[2]!r}")
+        if not ASN_RE.fullmatch(parts[1]):
+            raise ValidationError(f"{label}: malformed IP-ASN value {parts[1]!r}")
+        return
+    if rule_type in ("DST-PORT", "SRC-PORT", "DEST-PORT"):
+        if len(parts) != 2 or not PORT_RE.fullmatch(parts[1]):
+            raise ValidationError(f"{label}: malformed {rule_type} rule")
+        return
+    if rule_type == "GEOIP":
+        if len(parts) not in (2, 3) or not parts[1]:
+            raise ValidationError(f"{label}: malformed GEOIP rule")
+        if len(parts) == 3 and parts[2] != "no-resolve":
+            raise ValidationError(f"{label}: unsupported GEOIP flag {parts[2]!r}")
+        return
+    if rule_type in ("USER-AGENT", "URL-REGEX", "PROCESS-NAME"):
+        if len(parts) < 2 or not row.partition(",")[2]:
+            raise ValidationError(f"{label}: malformed {rule_type} rule")
+        return
+    if rule_type in ("AND", "OR", "NOT"):
+        if not row.partition(",")[2].strip():
+            raise ValidationError(f"{label}: malformed {rule_type} rule")
         return
     raise ValidationError(f"{label}: disallowed or unknown rule type {rule_type!r}")
 
 
-def _parse_rule_file(raw: bytes, *, upstream_path: str, title: str) -> list[str]:
+def validate_rows(spec: RuleFileSpec, rows: tuple[str, ...] | list[str]) -> None:
+    for row in rows:
+        _validate_rule_row(spec, row, spec.upstream_path)
+
+
+def parse_and_validate_file(raw: bytes, *, upstream_path: str) -> ParsedRuleFile:
+    spec = spec_for_upstream_path(upstream_path)
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
-        raise ValidationError(f"{upstream_path}: not valid UTF-8: {exc}") from exc
+        raise ValidationError(f"{upstream_path}: invalid UTF-8: {exc}") from exc
     lines = text.splitlines()
     if not lines:
         raise ValidationError(f"{upstream_path}: empty file")
-    expected_title = f"# Sukka's Ruleset - {title}"
-    if expected_title not in [line.strip() for line in lines[:4]]:
-        raise ValidationError(f"{upstream_path}: missing title line {expected_title!r} in first 4 lines")
-    size_values = [
-        int(match.group(1))
-        for line in lines[:8]
-        if (match := SIZE_LINE_RE.fullmatch(line.strip()))
-    ]
-    if len(size_values) != 1:
-        raise ValidationError(f"{upstream_path}: expected exactly one # Size: line in first 8 lines")
+
+    if any(line.strip() == DEPRECATED_TITLE for line in lines[:4]):
+        all_rows = [
+            line
+            for line in lines
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        if not all_rows:
+            return ParsedRuleFile(spec=spec, deprecated=True, rows=(), license=None)
+
+    if not any(line.strip().startswith(TITLE_PREFIX) for line in lines[:4]):
+        raise ValidationError(
+            f"{upstream_path}: missing title line ({TITLE_PREFIX}...) in first 4 lines"
+        )
     if not EOF_LINE_RE.fullmatch(lines[-1]):
         raise ValidationError(f"{upstream_path}: last line is not an EOF marker")
-    rules = [line for line in lines if line and not line.startswith("#")]
-    if not rules:
-        raise ValidationError(f"{upstream_path}: no rules")
-    if len(set(rules)) != len(rules):
-        duplicates = sorted(rule for rule, count in Counter(rules).items() if count > 1)
-        raise ValidationError(f"{upstream_path}: duplicate rule rows: {duplicates[:5]}")
-    if size_values[0] != len(rules):
+
+    license_matches = []
+    for line in lines[:10]:
+        match = LICENSE_LINE_RE.fullmatch(line.strip())
+        if match:
+            license_matches.append(match.group(1).strip())
+    if len(license_matches) != 1:
         raise ValidationError(
-            f"{upstream_path}: # Size {size_values[0]} does not match rule count {len(rules)}"
+            f"{upstream_path}: expected exactly one # License header in first 10 lines"
         )
-    return rules
+    license_raw = license_matches[0]
+    if license_raw not in LICENSE_IDS:
+        raise ValidationError(f"{upstream_path}: unknown license {license_raw!r}")
+    license_id = LICENSE_IDS[license_raw]
 
-
-def _format_counter_diff(expected: Counter, actual: Counter) -> str:
-    missing = (expected - actual).most_common(5)
-    extra = (actual - expected).most_common(5)
-    return f"missing={missing} extra={extra}"
-
-
-def validate_mobile_budget(total_bytes: int) -> None:
-    if total_bytes < MOBILE_MIN_BYTES or total_bytes > MOBILE_MAX_BYTES:
+    size_matches = []
+    for line in lines[:10]:
+        match = SIZE_LINE_RE.fullmatch(line.strip())
+        if match:
+            size_matches.append(int(match.group(1)))
+    if len(size_matches) != 1:
         raise ValidationError(
-            f"mobile sr/*.conf total {total_bytes} bytes outside "
-            f"[{MOBILE_MIN_BYTES}, {MOBILE_MAX_BYTES}]"
+            f"{upstream_path}: expected exactly one valid # Size header in first 10 lines"
+        )
+    size_header = size_matches[0]
+
+    bars = [index for index, line in enumerate(lines) if HEADER_BAR_RE.fullmatch(line.strip())]
+    if len(bars) < 2:
+        raise ValidationError(f"{upstream_path}: missing header bars")
+    header_end = bars[1]
+    if header_end >= len(lines) - 1:
+        raise ValidationError(f"{upstream_path}: no rule rows")
+
+    body_count = 0
+    rows: list[str] = []
+    for line in lines[header_end + 1 : -1]:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        body_count += 1
+        if stripped.startswith("#"):
+            continue
+        rows.append(stripped)
+    if not rows:
+        raise ValidationError(f"{upstream_path}: no rule rows")
+    if size_header < len(rows):
+        raise ValidationError(
+            f"{upstream_path}: # Size {size_header} is smaller than rule count {len(rows)}"
+        )
+    if size_header > body_count:
+        raise ValidationError(
+            f"{upstream_path}: # Size {size_header} exceeds body line count {body_count}"
+        )
+
+    validated_rows = tuple(rows)
+    validate_rows(spec, validated_rows)
+    return ParsedRuleFile(
+        spec=spec,
+        deprecated=False,
+        rows=validated_rows,
+        license=license_id,
+    )
+
+
+def discover_upstream_files(source_dir: Path) -> list[tuple[str, Path]]:
+    root = Path(source_dir)
+    if not root.is_dir():
+        raise ValidationError(f"source directory not found: {root}")
+    discovered: list[tuple[str, Path]] = []
+    for side, extension in (("Clash", ".txt"), ("List", ".conf")):
+        for layer in LAYERS:
+            directory = root / side / layer
+            if not directory.is_dir():
+                continue
+            for path in sorted(directory.glob(f"*{extension}")):
+                if path.is_file():
+                    relative_path = f"{side}/{layer}/{path.name}"
+                    discovered.append((relative_path, path))
+    discovered.sort(key=lambda item: item[0])
+    return discovered
+
+
+def validate_minimum_counts(specs: list[RuleFileSpec]) -> None:
+    mrs_count = sum(1 for spec in specs if spec.format == "mrs")
+    txt_count = sum(1 for spec in specs if spec.format == "text")
+    sr_count = sum(1 for spec in specs if spec.format == "conf")
+    if mrs_count < MIN_MIHOMO_MRS:
+        raise ValidationError(
+            f"mihomo .mrs count {mrs_count} is below minimum {MIN_MIHOMO_MRS}"
+        )
+    if txt_count < MIN_MIHOMO_TXT:
+        raise ValidationError(
+            f"mihomo .txt count {txt_count} is below minimum {MIN_MIHOMO_TXT}"
+        )
+    if sr_count < MIN_SR_CONF:
+        raise ValidationError(
+            f"sr .conf count {sr_count} is below minimum {MIN_SR_CONF}"
         )
 
 
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise ValidationError(f"{req.full_url}: unexpected HTTP redirect {code} to {newurl}")
-
-
-def _read_http(upstream_path: str) -> bytes:
-    url = f"{HTTP_BASE}/{upstream_path}"
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    opener = urllib.request.build_opener(_NoRedirectHandler)
-    with opener.open(request, timeout=30) as response:
-        if response.status != 200:
-            raise ValidationError(f"{url}: unexpected HTTP status {response.status}")
-        if response.geturl() != url:
-            raise ValidationError(f"{url}: redirected to {response.geturl()}")
-        data = response.read(HTTP_MAX_BYTES + 1)
-    if len(data) > HTTP_MAX_BYTES:
-        raise ValidationError(f"{url}: file exceeds {HTTP_MAX_BYTES} bytes")
-    return data
-
-
-def _read_source(source_dir: Path | None, from_http: bool) -> Callable[[str], bytes]:
-    if from_http:
-        return _read_http
-    if source_dir is None:
-        raise ValidationError("source_dir or from_http is required")
-    if not source_dir.is_dir():
-        raise ValidationError(f"source directory not found: {source_dir}")
-
-    def read(upstream_path: str) -> bytes:
-        path = source_dir / upstream_path
-        if not path.is_file():
-            raise ValidationError(f"missing upstream file: {path}")
-        return path.read_bytes()
-
-    return read
-
-
-def _run_mihomo(command: list[str]) -> subprocess.CompletedProcess[str]:
-    proc = subprocess.run(command, capture_output=True, text=True)
+def _run_mihomo(command: list[str], *, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+    try:
+        proc = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(
+            f"command timed out after {timeout}s: {' '.join(command)}"
+        ) from exc
     if proc.returncode != 0:
         raise RuntimeError(
             f"command failed with exit code {proc.returncode}: {' '.join(command)}\n"
@@ -279,41 +427,91 @@ def _run_mihomo(command: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 def _mihomo_version(mihomo: str) -> str:
-    proc = _run_mihomo([mihomo, "-v"])
+    proc = _run_mihomo([mihomo, "-v"], timeout=30)
     output = proc.stdout.strip() or proc.stderr.strip()
     if not output:
         raise RuntimeError(f"{mihomo} -v produced no version output")
     return output.splitlines()[0]
 
 
-def _render_index(manifest: dict, manifest_bytes_len: int, manifest_sha256: str) -> str:
-    file_rows = []
-    for path in sorted(TARGET_PATHS):
-        meta = manifest["files"][path]
+def _compile_mrs(
+    spec: RuleFileSpec,
+    raw_bytes: bytes,
+    expected_rows: tuple[str, ...],
+    mihomo: str,
+    work: Path,
+    mrs_path: Path,
+) -> None:
+    stem = spec.upstream_path.replace("/", "_").replace(".", "_")
+    src_path = work / f"{stem}.txt"
+    src_path.write_bytes(raw_bytes)
+    mrs_path.parent.mkdir(parents=True, exist_ok=True)
+    _run_mihomo(
+        [mihomo, "convert-ruleset", spec.behavior, "text", str(src_path), str(mrs_path)]
+    )
+    if not mrs_path.is_file() or mrs_path.stat().st_size == 0:
+        raise RuntimeError(f"mihomo produced no binary output for {spec.upstream_path}")
+    decoded_path = work / f"{stem}.decoded.txt"
+    _run_mihomo(
+        [mihomo, "convert-ruleset", spec.behavior, "mrs", str(mrs_path), str(decoded_path)]
+    )
+    decoded_text = decoded_path.read_bytes().decode("utf-8")
+    decoded_rows = [line.strip() for line in decoded_text.splitlines() if line.strip()]
+    if not decoded_rows:
+        raise ValidationError(f"{spec.upstream_path}: mihomo decoded no rows")
+    if len(decoded_rows) > len(expected_rows):
+        raise ValidationError(
+            f"{spec.upstream_path}: mihomo decoded {len(decoded_rows)} rows "
+            f"from {len(expected_rows)} input rows"
+        )
+    expected_set = {row.lower() for row in expected_rows}
+    decoded_set = {row.lower() for row in decoded_rows}
+    if decoded_set != expected_set:
+        missing = sorted(expected_set - decoded_set)[:5]
+        extra = sorted(decoded_set - expected_set)[:5]
+        raise ValidationError(
+            f"{spec.upstream_path}: mihomo round-trip mismatch: "
+            f"missing={missing} extra={extra}"
+        )
+
+
+def _render_table(paths: list[str], files_meta: dict[str, dict]) -> str:
+    rows = []
+    for path in paths:
+        meta = files_meta[path]
         escaped_path = html.escape(path, quote=True)
         full_sha = html.escape(meta["sha256"], quote=True)
-        file_rows.append(
+        rows.append(
             "<tr>"
             f'<td><a href="{escaped_path}"><code>{html.escape(path)}</code></a></td>'
+            f"<td><code>{html.escape(meta['behavior'])}</code></td>"
+            f"<td><code>{html.escape(meta['format'])}</code></td>"
             f"<td>{meta['rule_count']}</td>"
             f"<td>{meta['bytes']}</td>"
             f"<td>{html.escape(meta['license'])}</td>"
             f'<td><code title="{full_sha}">{meta["sha256"][:12]}</code></td>'
             "</tr>"
         )
-    file_rows.append(
-        "<tr>"
-        '<td><a href="manifest.json"><code>manifest.json</code></a></td>'
-        "<td>-</td>"
-        f"<td>{manifest_bytes_len}</td>"
-        "<td>-</td>"
-        f'<td><code title="{html.escape(manifest_sha256, quote=True)}">{manifest_sha256[:12]}</code></td>'
-        "</tr>"
+    return "\n".join(rows)
+
+
+def _render_index(manifest: dict) -> str:
+    files_meta = manifest["files"]
+    counts = manifest["counts"]
+    mrs_paths = sorted(path for path in files_meta if path.endswith(".mrs"))
+    txt_paths = sorted(
+        path for path in files_meta if path.startswith("mihomo/") and path.endswith(".txt")
     )
+    conf_paths = sorted(path for path in files_meta if path.startswith("sr/"))
     commit = manifest["upstream_commit"]
     commit_text = html.escape(commit) if commit is not None else "(not set)"
     version = html.escape(manifest["mihomo_version"])
-    rows_html = "\n".join(file_rows)
+    table_head = (
+        "<thead>\n"
+        "<tr><th>File</th><th>Behavior</th><th>Format</th><th>Rules</th>"
+        "<th>Bytes</th><th>License</th><th>SHA-256 (short)</th></tr>\n"
+        "</thead>"
+    )
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -321,7 +519,7 @@ def _render_index(manifest: dict, manifest_bytes_len: int, manifest_sha256: str)
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sukka-ruleset-mrs</title>
 <style>
-body {{ font-family: system-ui, -apple-system, sans-serif; line-height: 1.5; margin: 0 auto; max-width: 960px; padding: 1.5rem; color: #1f2328; background: #fff; }}
+body {{ font-family: system-ui, -apple-system, sans-serif; line-height: 1.5; margin: 0 auto; max-width: 1120px; padding: 1.5rem; color: #1f2328; background: #fff; }}
 h1 {{ margin-bottom: 0.25rem; }}
 a {{ color: #0969da; }}
 code {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }}
@@ -329,22 +527,43 @@ table {{ border-collapse: collapse; width: 100%; margin-top: 1rem; }}
 th, td {{ border: 1px solid #d0d7de; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }}
 th {{ background: #f6f8fa; }}
 .meta {{ color: #57606a; }}
+.counts {{ padding-left: 1.25rem; }}
 </style>
 </head>
 <body>
 <main>
 <h1>sukka-ruleset-mrs</h1>
-<p>Public mirror of a pure-whitelist subset of the Sukka Ruleset compiled for mihomo (MRS/classical) and Shadowrocket (Surge List format). Rule data, headers, and licenses originate from <a href="https://github.com/SukkaLab/ruleset.skk.moe">SukkaLab/ruleset.skk.moe</a>, maintained by <a href="https://skk.moe">Sukka</a>, with upstream rules in <a href="https://github.com/SukkaW/Surge">SukkaW/Surge</a>. Source code and build workflow: <a href="https://github.com/Zhzy223/sukka-ruleset-mrs">Zhzy223/sukka-ruleset-mrs</a>.</p>
+<p>Full public mirror of the Sukka Ruleset compiled for mihomo (MRS/classical) and Shadowrocket / Surge (List format). Rule data, headers, and licenses originate from <a href="https://github.com/SukkaLab/ruleset.skk.moe">SukkaLab/ruleset.skk.moe</a>, maintained by <a href="https://skk.moe">Sukka</a>, with upstream rules in <a href="https://github.com/SukkaW/Surge">SukkaW/Surge</a>. Source code and build workflow: <a href="https://github.com/Zhzy223/sukka-ruleset-mrs">Zhzy223/sukka-ruleset-mrs</a>.</p>
 <p>Dual license: <code>AGPL-3.0</code> for code and general rule sets; <code>CC BY-SA 2.0</code> for the Mainland China CIDR data sets. See <a href="LICENSE">LICENSE</a>, <a href="NOTICE">NOTICE</a>, and each file header.</p>
 <p class="meta">Upstream commit: <code>{commit_text}</code><br>
 mihomo version: <code>{version}</code><br>
-Mobile SR total bytes: <code>{manifest["mobile_total_bytes"]}</code></p>
+Manifest: <a href="manifest.json"><code>manifest.json</code></a></p>
+<ul class="counts">
+<li>mihomo .mrs: <strong>{counts["mihomo_mrs"]}</strong></li>
+<li>mihomo .txt: <strong>{counts["mihomo_txt"]}</strong></li>
+<li>Shadowrocket / Surge .conf: <strong>{counts["sr_conf"]}</strong></li>
+<li>Total published rule files: <strong>{counts["total"]}</strong></li>
+<li>Skipped deprecated upstream files: <strong>{len(manifest["skipped_deprecated"])}</strong></li>
+</ul>
+<h2>mihomo .mrs</h2>
 <table>
-<thead>
-<tr><th>File</th><th>Rules</th><th>Bytes</th><th>License</th><th>SHA-256 (short)</th></tr>
-</thead>
+{table_head}
 <tbody>
-{rows_html}
+{_render_table(mrs_paths, files_meta)}
+</tbody>
+</table>
+<h2>mihomo .txt</h2>
+<table>
+{table_head}
+<tbody>
+{_render_table(txt_paths, files_meta)}
+</tbody>
+</table>
+<h2>Shadowrocket / Surge .conf</h2>
+<table>
+{table_head}
+<tbody>
+{_render_table(conf_paths, files_meta)}
 </tbody>
 </table>
 </main>
@@ -364,22 +583,57 @@ def verify_dir(out_dir: Path | str) -> dict:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValidationError(f"invalid manifest.json: {exc}") from exc
-    if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != SCHEMA_VERSION:
         raise ValidationError("manifest.json: unsupported or missing schema_version")
     sha_map = manifest.get("sha256")
     files = manifest.get("files")
-    expected_paths = set(TARGET_PATHS)
-    if not isinstance(sha_map, dict) or set(sha_map) != expected_paths:
-        raise ValidationError("manifest.json: sha256 keys do not match the expected rule files")
-    if not isinstance(files, dict) or set(files) != expected_paths:
-        raise ValidationError("manifest.json: files keys do not match the expected rule files")
-    expected_meta_keys = {"bytes", "rule_count", "license", "upstream_path", "sha256"}
-    for path in TARGET_PATHS:
+    if not isinstance(sha_map, dict) or not isinstance(files, dict):
+        raise ValidationError("manifest.json: missing sha256 or files table")
+    if set(sha_map) != set(files):
+        raise ValidationError("manifest.json: sha256 and files keys do not match")
+    expected_paths = set(files)
+    if not expected_paths:
+        raise ValidationError("manifest.json: no files listed")
+
+    mrs_count = sum(1 for path in expected_paths if path.endswith(".mrs"))
+    txt_count = sum(
+        1 for path in expected_paths if path.startswith("mihomo/") and path.endswith(".txt")
+    )
+    conf_count = sum(1 for path in expected_paths if path.startswith("sr/"))
+    expected_counts = {
+        "mihomo_mrs": mrs_count,
+        "mihomo_txt": txt_count,
+        "sr_conf": conf_count,
+        "total": len(expected_paths),
+    }
+    if manifest.get("counts") != expected_counts:
+        raise ValidationError(
+            f"manifest.json: counts mismatch (expected {expected_counts}, "
+            f"got {manifest.get('counts')!r})"
+        )
+
+    expected_meta_keys = {
+        "bytes",
+        "rule_count",
+        "license",
+        "upstream_path",
+        "behavior",
+        "format",
+        "sha256",
+    }
+    for path in sorted(expected_paths):
+        pure_path = PurePosixPath(path)
+        if pure_path.is_absolute() or ".." in pure_path.parts or not path.startswith(
+            ("mihomo/", "sr/")
+        ):
+            raise ValidationError(f"manifest.json: invalid published path {path!r}")
         meta = files[path]
         if not isinstance(meta, dict) or set(meta) != expected_meta_keys:
             raise ValidationError(f"manifest.json: malformed metadata for {path}")
         if meta["sha256"] != sha_map[path]:
             raise ValidationError(f"manifest.json: conflicting sha256 for {path}")
+        if meta["license"] not in ("AGPL-3.0", "CC BY-SA 2.0"):
+            raise ValidationError(f"manifest.json: invalid license for {path}")
         file_path = out / path
         if not file_path.is_file():
             raise ValidationError(f"missing output file: {path}")
@@ -398,9 +652,8 @@ def verify_dir(out_dir: Path | str) -> dict:
             raise ValidationError(f"missing required file: {required}")
     if (out / "index.html").stat().st_size == 0:
         raise ValidationError("index.html is empty")
-    mobile_total = sum(files[spec.sr_output]["bytes"] for spec in RULE_SETS if spec.sr_output)
-    if manifest.get("mobile_total_bytes") != mobile_total:
-        raise ValidationError("manifest.json: mobile_total_bytes does not match sr/*.conf sizes")
+    if (out / ".nojekyll").read_bytes() != b"":
+        raise ValidationError(".nojekyll must be empty")
     allowed = expected_paths | {"manifest.json", "index.html", ".nojekyll", "LICENSE", "NOTICE"}
     found = {path.relative_to(out).as_posix() for path in out.rglob("*") if path.is_file()}
     extra = sorted(found - allowed)
@@ -409,137 +662,73 @@ def verify_dir(out_dir: Path | str) -> dict:
     return manifest
 
 
-def validate_inputs(
-    clash_raw: dict[str, bytes],
-    list_raw: dict[str, bytes],
-) -> tuple[dict[str, list[str]], dict[str, list[str]], int]:
-    clash_rows: dict[str, list[str]] = {}
-    list_rows: dict[str, list[str]] = {}
-    for spec in RULE_SETS:
-        clash_path = f"Clash/{spec.item}.txt"
-        rows = _parse_rule_file(clash_raw[spec.item], upstream_path=clash_path, title=spec.title)
-        for row in rows:
-            _validate_row(spec, "clash", row, clash_path)
-        clash_rows[spec.item] = rows
-        if spec.sr_output:
-            list_path = f"List/{spec.item}.conf"
-            rows_list = _parse_rule_file(list_raw[spec.item], upstream_path=list_path, title=spec.title)
-            for row in rows_list:
-                _validate_row(spec, "list", row, list_path)
-            list_rows[spec.item] = rows_list
-    _check_parity(clash_rows, list_rows)
-    mobile_total = sum(len(list_raw[spec.item]) for spec in RULE_SETS if spec.sr_output)
-    validate_mobile_budget(mobile_total)
-    return clash_rows, list_rows, mobile_total
-
-
-def _check_parity(clash_rows: dict[str, list[str]], list_rows: dict[str, list[str]]) -> None:
-    for spec in RULE_SETS:
-        if not spec.sr_output:
-            continue
-        clash_counter = Counter(clash_rows[spec.item])
-        if spec.item == "domainset/apple_cdn":
-            expected_list = Counter(
-                ("+" + row if row.startswith(".") else row) for row in list_rows[spec.item]
-            )
-        else:
-            expected_list = Counter(
-                row for row in list_rows[spec.item] if not row.startswith("USER-AGENT,")
-            )
-        if expected_list != clash_counter:
-            raise ValidationError(
-                f"{spec.item}: List/Clash parity mismatch: "
-                f"{_format_counter_diff(clash_counter, expected_list)}"
-            )
-
-
-def _load_raw_inputs(reader: Callable[[str], bytes]) -> tuple[dict[str, bytes], dict[str, bytes]]:
-    clash_raw = {spec.item: reader(f"Clash/{spec.item}.txt") for spec in RULE_SETS}
-    list_raw = {
-        spec.item: reader(f"List/{spec.item}.conf") for spec in RULE_SETS if spec.sr_output
-    }
-    return clash_raw, list_raw
-
-
-def _compile_mrs(
-    spec: RuleSetSpec,
-    raw_bytes: bytes,
-    expected_rows: list[str],
-    mihomo: str,
-    work: Path,
-    mrs_path: Path,
-) -> None:
-    stem = spec.item.replace("/", "_")
-    src_path = work / f"{stem}.txt"
-    src_path.write_bytes(raw_bytes)
-    mrs_path.parent.mkdir(parents=True, exist_ok=True)
-    _run_mihomo([mihomo, "convert-ruleset", spec.mihomo_kind, "text", str(src_path), str(mrs_path)])
-    if not mrs_path.is_file() or mrs_path.stat().st_size == 0:
-        raise RuntimeError(f"mihomo produced no binary output for {spec.item}")
-    decoded_path = work / f"{stem}.decoded.txt"
-    _run_mihomo([mihomo, "convert-ruleset", spec.mihomo_kind, "mrs", str(mrs_path), str(decoded_path)])
-    decoded_rows = [
-        line for line in decoded_path.read_bytes().decode("utf-8").splitlines() if line
-    ]
-    if Counter(decoded_rows) != Counter(expected_rows):
-        raise ValidationError(
-            f"{spec.item}: mihomo round-trip mismatch: "
-            f"{_format_counter_diff(Counter(expected_rows), Counter(decoded_rows))}"
-        )
-
-
 def _populate_stage(
     stage: Path,
-    clash_raw: dict[str, bytes],
-    clash_rows: dict[str, list[str]],
-    list_raw: dict[str, bytes],
-    list_rows: dict[str, list[str]],
-    mobile_total: int,
+    source_files: list[tuple[str, Path]],
+    parsed_files: dict[str, ParsedRuleFile],
+    raw_files: dict[str, bytes],
+    skipped_deprecated: list[str],
     mihomo: str,
     upstream_commit: str | None,
 ) -> dict:
     work = stage / "_work"
     work.mkdir()
     mihomo_version = _mihomo_version(mihomo)
-    metadata: dict[str, tuple[int, str, str]] = {}
-    for spec in RULE_SETS:
-        clash_path = f"Clash/{spec.item}.txt"
-        output_path = stage / spec.mihomo_output
-        if spec.mihomo_kind == "classical":
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_bytes(clash_raw[spec.item])
+    for upstream_path, _ in source_files:
+        parsed = parsed_files[upstream_path]
+        if parsed.deprecated:
+            continue
+        spec = parsed.spec
+        output_path = stage / spec.output_path
+        if spec.format == "mrs":
+            _compile_mrs(
+                spec,
+                raw_files[upstream_path],
+                parsed.rows,
+                mihomo,
+                work,
+                output_path,
+            )
         else:
-            _compile_mrs(spec, clash_raw[spec.item], clash_rows[spec.item], mihomo, work, output_path)
-        metadata[spec.mihomo_output] = (len(clash_rows[spec.item]), spec.license_id, clash_path)
-        if spec.sr_output:
-            list_path = f"List/{spec.item}.conf"
-            sr_path = stage / spec.sr_output
-            sr_path.parent.mkdir(parents=True, exist_ok=True)
-            sr_path.write_bytes(list_raw[spec.item])
-            metadata[spec.sr_output] = (len(list_rows[spec.item]), spec.license_id, list_path)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_bytes(raw_files[upstream_path])
     shutil.rmtree(work)
 
     sha_map: dict[str, str] = {}
     files_manifest: dict[str, dict] = {}
-    for path in TARGET_PATHS:
-        data = (stage / path).read_bytes()
+    for upstream_path, _ in source_files:
+        parsed = parsed_files[upstream_path]
+        if parsed.deprecated:
+            continue
+        spec = parsed.spec
+        data = (stage / spec.output_path).read_bytes()
         digest = _sha256_hex(data)
-        rule_count, license_id, upstream_path = metadata[path]
-        sha_map[path] = digest
-        files_manifest[path] = {
+        sha_map[spec.output_path] = digest
+        files_manifest[spec.output_path] = {
             "bytes": len(data),
-            "rule_count": rule_count,
-            "license": license_id,
+            "rule_count": parsed.rule_count,
+            "license": parsed.license,
             "upstream_path": upstream_path,
+            "behavior": spec.behavior,
+            "format": spec.format,
             "sha256": digest,
         }
+    counts = {
+        "mihomo_mrs": sum(1 for path in files_manifest if path.endswith(".mrs")),
+        "mihomo_txt": sum(
+            1 for path in files_manifest if path.startswith("mihomo/") and path.endswith(".txt")
+        ),
+        "sr_conf": sum(1 for path in files_manifest if path.startswith("sr/")),
+        "total": len(files_manifest),
+    }
     manifest = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION,
         "upstream_repo": UPSTREAM_REPO,
         "upstream_commit": upstream_commit,
         "builder_sha256": _sha256_hex(Path(__file__).resolve().read_bytes()),
         "mihomo_version": mihomo_version,
-        "mobile_total_bytes": mobile_total,
+        "counts": counts,
+        "skipped_deprecated": sorted(skipped_deprecated),
         "sha256": sha_map,
         "files": files_manifest,
     }
@@ -547,8 +736,7 @@ def _populate_stage(
         json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     ).encode("utf-8")
     (stage / "manifest.json").write_bytes(manifest_bytes)
-    index_html = _render_index(manifest, len(manifest_bytes), _sha256_hex(manifest_bytes))
-    (stage / "index.html").write_text(index_html, encoding="utf-8")
+    (stage / "index.html").write_text(_render_index(manifest), encoding="utf-8")
     (stage / ".nojekyll").write_bytes(b"")
     verify_dir(stage)
     return manifest
@@ -557,20 +745,27 @@ def _populate_stage(
 def build_rules(
     *,
     out_dir: Path | str,
-    source_dir: Path | str | None = None,
-    from_http: bool = False,
+    source_dir: Path | str,
     mihomo: str = "mihomo",
     upstream_commit: str | None = None,
 ) -> dict:
-    if from_http and source_dir is not None:
-        raise ValidationError("source_dir and from_http are mutually exclusive")
-    if not from_http and source_dir is None:
-        raise ValidationError("either source_dir or from_http is required")
     if upstream_commit == "":
         upstream_commit = None
-    reader = _read_source(Path(source_dir) if source_dir is not None else None, from_http)
-    clash_raw, list_raw = _load_raw_inputs(reader)
-    clash_rows, list_rows, mobile_total = validate_inputs(clash_raw, list_raw)
+    source_files = discover_upstream_files(Path(source_dir))
+    raw_files: dict[str, bytes] = {}
+    parsed_files: dict[str, ParsedRuleFile] = {}
+    skipped_deprecated: list[str] = []
+    active_specs: list[RuleFileSpec] = []
+    for upstream_path, path in source_files:
+        raw = path.read_bytes()
+        parsed = parse_and_validate_file(raw, upstream_path=upstream_path)
+        raw_files[upstream_path] = raw
+        parsed_files[upstream_path] = parsed
+        if parsed.deprecated:
+            skipped_deprecated.append(upstream_path)
+        else:
+            active_specs.append(parsed.spec)
+    validate_minimum_counts(active_specs)
 
     out = Path(out_dir).resolve()
     if out.exists() and not out.is_dir():
@@ -581,7 +776,13 @@ def build_rules(
     backup: Path | None = None
     try:
         manifest = _populate_stage(
-            stage, clash_raw, clash_rows, list_raw, list_rows, mobile_total, mihomo, upstream_commit
+            stage,
+            source_files,
+            parsed_files,
+            raw_files,
+            skipped_deprecated,
+            mihomo,
+            upstream_commit,
         )
         if out.exists():
             backup = out.parent / f".{out.name}.backup-{uuid.uuid4().hex}"
@@ -607,9 +808,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="build_rules.py")
     subparsers = parser.add_subparsers(dest="command", required=True)
     build_parser = subparsers.add_parser("build")
-    source_group = build_parser.add_mutually_exclusive_group(required=True)
-    source_group.add_argument("--source-dir")
-    source_group.add_argument("--from-http", action="store_true")
+    build_parser.add_argument("--source-dir", required=True)
     build_parser.add_argument("--mihomo", default="mihomo")
     build_parser.add_argument("--out-dir", required=True)
     build_parser.add_argument("--upstream-commit", default=None)
@@ -618,17 +817,22 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
-            build_rules(
+            manifest = build_rules(
                 source_dir=args.source_dir,
-                from_http=args.from_http,
                 mihomo=args.mihomo,
                 out_dir=args.out_dir,
                 upstream_commit=args.upstream_commit,
             )
-            print(f"Built {len(TARGET_PATHS)} rule files into {Path(args.out_dir).resolve()}")
+            print(
+                f"Built {manifest['counts']['total']} rule files into "
+                f"{Path(args.out_dir).resolve()}"
+            )
         else:
             manifest = verify_dir(args.out_dir)
-            print(f"Verified {len(TARGET_PATHS)} rule files in {Path(args.out_dir).resolve()} (upstream {manifest['upstream_commit']})")
+            print(
+                f"Verified {manifest['counts']['total']} rule files in "
+                f"{Path(args.out_dir).resolve()} (upstream {manifest['upstream_commit']})"
+            )
     except (ValidationError, OSError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

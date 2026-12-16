@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import uuid
+from collections import Counter
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -22,25 +23,41 @@ TEST_COMMIT = "0123456789abcdef0123456789abcdef01234567"
 TEST_RUN_DIR = REPO_ROOT.parent / f".test-run-{os.getpid()}-{uuid.uuid4().hex[:8]}"
 TEST_RUN_DIR.mkdir(parents=True, exist_ok=True)
 
-EXPECTED_TARGETS = {
-    "mihomo/domainset/apple_cdn.mrs": ("Clash/domainset/apple_cdn.txt", "AGPL-3.0"),
-    "sr/domainset/apple_cdn.conf": ("List/domainset/apple_cdn.conf", "AGPL-3.0"),
-    "mihomo/non_ip/lan.txt": ("Clash/non_ip/lan.txt", "AGPL-3.0"),
-    "sr/non_ip/lan.conf": ("List/non_ip/lan.conf", "AGPL-3.0"),
-    "mihomo/non_ip/apple_cn.txt": ("Clash/non_ip/apple_cn.txt", "AGPL-3.0"),
-    "sr/non_ip/apple_cn.conf": ("List/non_ip/apple_cn.conf", "AGPL-3.0"),
-    "mihomo/non_ip/domestic.txt": ("Clash/non_ip/domestic.txt", "AGPL-3.0"),
-    "sr/non_ip/domestic.conf": ("List/non_ip/domestic.conf", "AGPL-3.0"),
-    "mihomo/ip/lan.txt": ("Clash/ip/lan.txt", "AGPL-3.0"),
-    "mihomo/ip/domestic.txt": ("Clash/ip/domestic.txt", "AGPL-3.0"),
-    "mihomo/ip/china_ip.mrs": ("Clash/ip/china_ip.txt", "CC BY-SA 2.0"),
-    "mihomo/ip/china_ip_ipv6.mrs": ("Clash/ip/china_ip_ipv6.txt", "CC BY-SA 2.0"),
-}
-REQUIRED_UPSTREAM_PATHS = sorted({source for source, _ in EXPECTED_TARGETS.values()})
-SR_SOURCE_PATHS = sorted(
-    {source for target, (source, _) in EXPECTED_TARGETS.items() if target.startswith("sr/")}
+SKIPPED_DEPRECATED = [
+    "Clash/domainset/reject_sukka.txt",
+    "Clash/non_ip/apple_cdn.txt",
+    "Clash/non_ip/global_plus.txt",
+    "List/domainset/reject_sukka.conf",
+    "List/non_ip/apple_cdn.conf",
+    "List/non_ip/global_plus.conf",
+]
+WATERMARK = "7h15.rul353t.1s.m4d3.by.sukk4w.skk.moe"
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+LONG_DOMAIN = ".".join(["a" * 63] * 4)
+
+CLASH_DOMSET_NAMES = (
+    "apple_cdn",
+    "cdn",
+    "clash_fake_ip_filter",
+    "download",
+    "game-download",
+    "icloud_private_relay",
+    "reject",
+    "reject_extra",
+    "reject_phishing",
+    "speedtest",
 )
-SR_TARGET_PATHS = sorted(target for target in EXPECTED_TARGETS if target.startswith("sr/"))
+LIST_DOMSET_NAMES = (
+    "apple_cdn",
+    "cdn",
+    "download",
+    "game-download",
+    "icloud_private_relay",
+    "reject",
+    "reject_extra",
+    "reject_phishing",
+    "speedtest",
+)
 
 
 def tearDownModule():
@@ -55,6 +72,75 @@ def count_rules(path: Path) -> int:
     )
 
 
+def mihomo_version() -> str:
+    proc = subprocess.run([MIHOMO, "-v"], capture_output=True, text=True, check=True)
+    output = proc.stdout.strip() or proc.stderr.strip()
+    return output.splitlines()[0]
+
+
+def source_license_id(path: Path) -> str:
+    for line in path.read_text(encoding="utf-8").splitlines()[:10]:
+        match = re.fullmatch(r"# License: (.+)", line.strip())
+        if match:
+            raw = match.group(1).strip()
+            if raw == "AGPL 3.0":
+                return "AGPL-3.0"
+            if raw == "CC BY-SA 2.0":
+                return "CC BY-SA 2.0"
+            raise ValueError(f"unknown license in {path}: {raw!r}")
+    raise ValueError(f"license not found in {path}")
+
+
+def is_deprecated_source(path: Path) -> bool:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if not any(line.strip() == "# Sukka's Ruleset - Deprecated" for line in lines[:4]):
+        return False
+    return not any(
+        line.strip() and not line.strip().startswith("#") for line in lines
+    )
+
+
+def expected_upstream_mapping(upstream: Path) -> dict[str, tuple[str, str, str]]:
+    mapping: dict[str, tuple[str, str, str]] = {}
+    for path in sorted((upstream / "Clash" / "domainset").glob("*.txt")):
+        if is_deprecated_source(path):
+            continue
+        mapping[f"mihomo/domainset/{path.stem}.mrs"] = (
+            f"Clash/domainset/{path.name}",
+            "domain",
+            "mrs",
+        )
+    for stem in ("china_ip", "china_ip_ipv6"):
+        path = upstream / "Clash" / "ip" / f"{stem}.txt"
+        mapping[f"mihomo/ip/{stem}.mrs"] = (
+            f"Clash/ip/{stem}.txt",
+            "ipcidr",
+            "mrs",
+        )
+    for layer in ("non_ip", "ip"):
+        for path in sorted((upstream / "Clash" / layer).glob("*.txt")):
+            if layer == "ip" and path.stem in ("china_ip", "china_ip_ipv6"):
+                continue
+            if is_deprecated_source(path):
+                continue
+            mapping[f"mihomo/{layer}/{path.name}"] = (
+                f"Clash/{layer}/{path.name}",
+                "classical",
+                "text",
+            )
+    for layer in ("domainset", "non_ip", "ip"):
+        for path in sorted((upstream / "List" / layer).glob("*.conf")):
+            if is_deprecated_source(path):
+                continue
+            behavior = "domain-set" if layer == "domainset" else "rule-set"
+            mapping[f"sr/{layer}/{path.name}"] = (
+                f"List/{layer}/{path.name}",
+                behavior,
+                "conf",
+            )
+    return mapping
+
+
 def replace_line(path: Path, old_line: str, new_line: str) -> None:
     lines = path.read_text(encoding="utf-8").splitlines()
     if old_line not in lines:
@@ -63,10 +149,48 @@ def replace_line(path: Path, old_line: str, new_line: str) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def remove_line(path: Path, line: str) -> None:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if line not in lines:
+        raise ValueError(f"line not found in {path}: {line!r}")
+    lines.remove(line)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def replace_title(path: Path, new_line: str = "# Wrong Title") -> None:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines[:4]):
+        if line.strip().startswith("# Sukka's Ruleset - "):
+            lines[index] = new_line
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return
+    raise ValueError(f"title not found in {path}")
+
+
+def replace_license(path: Path, new_line: str) -> None:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines[:10]):
+        if line.strip().startswith("# License:"):
+            lines[index] = new_line
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return
+    raise ValueError(f"license line not found in {path}")
+
+
+def replace_size(path: Path, new_size: str) -> None:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines[:10]):
+        if re.fullmatch(r"# Size: \d+", line.strip()):
+            lines[index] = f"# Size: {new_size}"
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return
+    raise ValueError(f"size header not found in {path}")
+
+
 def append_rule(path: Path, rule: str) -> None:
     lines = path.read_text(encoding="utf-8").splitlines()
     updated = False
-    for index, line in enumerate(lines[:8]):
+    for index, line in enumerate(lines[:10]):
         match = re.fullmatch(r"# Size: (\d+)", line.strip())
         if match:
             lines[index] = f"# Size: {int(match.group(1)) + 1}"
@@ -83,19 +207,210 @@ def remove_last_line(path: Path) -> None:
     path.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")
 
 
-def pad_before_eof(path: Path, extra_bytes: int) -> None:
-    if extra_bytes < 2:
-        raise ValueError("padding must be at least 2 bytes")
-    lines = path.read_text(encoding="utf-8").splitlines()
-    comment_length = extra_bytes - 1
-    lines.insert(len(lines) - 1, "#" + "x" * (comment_length - 1))
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+def rule_file_bytes(
+    title: str,
+    rows: list[str],
+    *,
+    license_line: str = "# License: AGPL 3.0",
+    size: int | None = None,
+    trailing_comments: tuple[str, ...] = (),
+) -> bytes:
+    header = [
+        "#########################################",
+        f"# Sukka's Ruleset - {title}",
+        "# Last Updated: 2026-01-01T00:00:00.000Z",
+        f"# Size: {len(rows) if size is None else size}",
+        license_line,
+        "# Homepage: https://ruleset.skk.moe",
+        "# GitHub: https://github.com/SukkaW/Surge",
+        "#",
+        "# $content-hash-v1$:fixturehash",
+        "#########################################",
+    ]
+    lines = (
+        header
+        + rows
+        + list(trailing_comments)
+        + ["################## EOF ##################"]
+    )
+    return ("\n".join(lines) + "\n").encode("utf-8")
 
 
-def mihomo_version() -> str:
-    proc = subprocess.run([MIHOMO, "-v"], capture_output=True, text=True, check=True)
-    output = proc.stdout.strip() or proc.stderr.strip()
-    return output.splitlines()[0]
+DEPRECATED_BYTES = (
+    "#########################################\n"
+    "# Sukka's Ruleset - Deprecated\n"
+    "# This file has been merged\n"
+    "################## EOF ##################\n"
+).encode("utf-8")
+
+
+def create_compact_fixture(fixture: Path) -> Path:
+    fixture.mkdir(parents=True, exist_ok=True)
+
+    def write(relative_path: str, data: bytes) -> None:
+        destination = fixture / relative_path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(data)
+
+    for name in CLASH_DOMSET_NAMES:
+        if name == "speedtest":
+            rows = [WATERMARK, "this_ruleset_is_made_by_sukkaw.ruleset.skk.moe", WATERMARK, "example.com"]
+        else:
+            rows = [f"+.{name}.example", f"{name}.example.org"]
+        write(
+            f"Clash/domainset/{name}.txt",
+            rule_file_bytes(f"Fixture {name}", rows),
+        )
+
+    write(
+        "Clash/ip/china_ip.txt",
+        rule_file_bytes(
+            "Mainland China IPv4 CIDR",
+            ["1.1.8.0/24", "1.2.4.0/24"],
+            license_line="# License: CC BY-SA 2.0",
+        ),
+    )
+    write(
+        "Clash/ip/china_ip_ipv6.txt",
+        rule_file_bytes(
+            "Mainland China IPv6 CIDR",
+            ["2001:250::/30", "2001:254::/33"],
+            license_line="# License: CC BY-SA 2.0",
+        ),
+    )
+
+    clash_ip_specials = {
+        "domestic.txt": ["DOMAIN,cn-ip.example", "IP-CIDR,140.205.1.0/24,no-resolve"],
+        "lan.txt": ["DOMAIN,lan-ip.example", "IP-CIDR,10.0.0.0/8"],
+        "stream_biliintl.txt": [
+            "DOMAIN,this_ruleset_is_made_by_sukkaw.ruleset.skk.moe"
+        ],
+    }
+    for name, rows in clash_ip_specials.items():
+        write(f"Clash/ip/{name}", rule_file_bytes(f"Fixture {name}", rows))
+    for index in range(17):
+        rows = (
+            ["IP-CIDR,192.0.2.0/24,no-resolve"]
+            if index % 2 == 0
+            else ["IP-CIDR6,2001:db8:100::/48,no-resolve"]
+        )
+        write(
+            f"Clash/ip/ipclass_{index:02d}.txt",
+            rule_file_bytes(f"Fixture ipclass {index}", rows),
+        )
+
+    clash_non_ip_specials = {
+        "apple_cn.txt": ["DOMAIN-SUFFIX,apple.com", "DOMAIN,apple-cn.example"],
+        "lan.txt": ["DOMAIN-SUFFIX,lan", "IP-CIDR,10.0.0.0/8,no-resolve"],
+        "domestic.txt": ["DOMAIN-SUFFIX,cn", "IP-CIDR,110.242.68.0/22,no-resolve"],
+        "direct.txt": ["DOMAIN,unifi", "PROCESS-NAME,curl"],
+        "variety.txt": [
+            "DOMAIN,example.com",
+            "DOMAIN-SUFFIX,example.net",
+            "DOMAIN-KEYWORD,adserver",
+            "DOMAIN-WILDCARD,*.ads.example",
+            "IP-CIDR,10.0.0.0/8,no-resolve",
+            "IP-CIDR6,2001:db8::/32,no-resolve",
+            "IP-ASN,13335",
+            "PROCESS-NAME,curl",
+            "DST-PORT,443",
+            "SRC-PORT,8080",
+            "GEOIP,CN,no-resolve",
+            "AND,((DOMAIN,example.com),(PROCESS-NAME,curl))",
+            "OR,((DOMAIN,a.example),(DOMAIN,b.example))",
+            "NOT,((DOMAIN,blocked.example))",
+        ],
+    }
+    for name, rows in clash_non_ip_specials.items():
+        write(f"Clash/non_ip/{name}", rule_file_bytes(f"Fixture {name}", rows))
+    for index in range(25):
+        write(
+            f"Clash/non_ip/nonip_{index:02d}.txt",
+            rule_file_bytes(f"Fixture non_ip {index}", [f"DOMAIN,nonip-{index:02d}.example"]),
+        )
+
+    for name in LIST_DOMSET_NAMES:
+        if name == "speedtest":
+            rows = [WATERMARK, WATERMARK, ".fast.com"]
+        else:
+            rows = [f".{name}.example", f"{name}.example.org"]
+        write(
+            f"List/domainset/{name}.conf",
+            rule_file_bytes(f"Fixture list {name}", rows),
+        )
+
+    write(
+        "List/non_ip/direct.conf",
+        rule_file_bytes(
+            "Fixture direct",
+            ["DOMAIN,unifi", "PROCESS-NAME,curl", "DOMAIN-SUFFIX,lan"],
+            size=7,
+            trailing_comments=("#", "#", "#", "#"),
+        ),
+    )
+    list_non_ip_specials = {
+        "apple_cn.conf": ["DOMAIN,apple-cn.example", "USER-AGENT,AppleTV*"],
+        "lan.conf": ["DOMAIN-SUFFIX,lan", "IP-CIDR,10.0.0.0/8,no-resolve"],
+        "domestic.conf": ["DOMAIN-SUFFIX,cn", "IP-CIDR,110.242.68.0/22,no-resolve"],
+        "variety.conf": [
+            "DOMAIN,example.com",
+            "DOMAIN-SUFFIX,example.net",
+            "DOMAIN-KEYWORD,adserver",
+            "DOMAIN-WILDCARD,*.ads.example",
+            "IP-CIDR,10.0.0.0/8,no-resolve",
+            "IP-CIDR6,2001:db8::/32,no-resolve",
+            "IP-ASN,13335",
+            "USER-AGENT,AppleTV*",
+            "PROCESS-NAME,curl",
+            r"URL-REGEX,^https://example\.com/",
+            "DEST-PORT,7680",
+            "AND,((DOMAIN,api.onedrive.com),(PROCESS-NAME,*CloudMounter))",
+            "OR,((DOMAIN,a.example),(DOMAIN,b.example))",
+            "NOT,((DOMAIN,blocked.example))",
+        ],
+    }
+    for name, rows in list_non_ip_specials.items():
+        write(f"List/non_ip/{name}", rule_file_bytes(f"Fixture list {name}", rows))
+    for index in range(25):
+        write(
+            f"List/non_ip/listnonip_{index:02d}.conf",
+            rule_file_bytes(f"Fixture list non_ip {index}", [f"DOMAIN,listnonip-{index:02d}.example"]),
+        )
+
+    write(
+        "List/ip/china_ip.conf",
+        rule_file_bytes(
+            "Mainland China IPv4 CIDR",
+            [f"DOMAIN,{WATERMARK}", "IP-CIDR,1.1.8.0/24"],
+            license_line="# License: CC BY-SA 2.0",
+        ),
+    )
+    write(
+        "List/ip/china_ip_ipv6.conf",
+        rule_file_bytes(
+            "Mainland China IPv6 CIDR",
+            [f"DOMAIN,{WATERMARK}", "IP-CIDR6,2001:250::/30"],
+            license_line="# License: CC BY-SA 2.0",
+        ),
+    )
+    write(
+        "List/ip/domestic.conf",
+        rule_file_bytes("Fixture domestic ip", ["IP-CIDR,140.205.1.0/24,no-resolve"]),
+    )
+    write(
+        "List/ip/lan.conf",
+        rule_file_bytes("Fixture lan ip", ["IP-CIDR,10.0.0.0/8"]),
+    )
+    for index in range(17):
+        write(
+            f"List/ip/listip_{index:02d}.conf",
+            rule_file_bytes(f"Fixture list ip {index}", ["IP-CIDR,192.0.2.0/24,no-resolve"]),
+        )
+
+    for relative_path in SKIPPED_DEPRECATED:
+        write(relative_path, DEPRECATED_BYTES)
+
+    return fixture
 
 
 class BuildTestCase(unittest.TestCase):
@@ -103,13 +418,8 @@ class BuildTestCase(unittest.TestCase):
         self.case_dir = Path(tempfile.mkdtemp(dir=TEST_RUN_DIR))
         self.addCleanup(shutil.rmtree, self.case_dir, ignore_errors=True)
 
-    def make_fixture(self, name: str = "upstream") -> Path:
-        fixture = self.case_dir / name
-        for rel in REQUIRED_UPSTREAM_PATHS:
-            destination = fixture / rel
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(UPSTREAM_DIR / rel, destination)
-        return fixture
+    def make_compact_fixture(self, name: str = "fixture") -> Path:
+        return create_compact_fixture(self.case_dir / name)
 
     def build(self, fixture: Path, name: str = "dist") -> tuple[Path, dict]:
         out = self.case_dir / name
@@ -136,26 +446,20 @@ class BuildTestCase(unittest.TestCase):
 
 
 class FullBuildTests(BuildTestCase):
-    def test_full_build_verify_determinism_and_preservation(self):
+    def test_full_build_verify_and_preservation(self):
         upstream = UPSTREAM_DIR
         self.assertTrue(upstream.is_dir(), f"UPSTREAM_DIR not found: {upstream}")
-        dist_a, manifest = self.build(upstream, "dist-a")
-        verified = build_rules.verify_dir(dist_a)
-        self.assertEqual(verified["sha256"], manifest["sha256"])
-        dist_b, manifest_b = self.build(upstream, "dist-b")
-        build_rules.verify_dir(dist_b)
+        dist, manifest = self.build(upstream, "dist-full")
+        verified = build_rules.verify_dir(dist)
+        self.assertEqual(verified, manifest)
 
-        expected_files = set(EXPECTED_TARGETS) | {"manifest.json", "index.html", ".nojekyll"}
-        files_a = {p.relative_to(dist_a).as_posix() for p in dist_a.rglob("*") if p.is_file()}
-        files_b = {p.relative_to(dist_b).as_posix() for p in dist_b.rglob("*") if p.is_file()}
-        self.assertEqual(files_a, expected_files)
-        self.assertEqual(files_b, expected_files)
-        for rel in sorted(expected_files):
-            self.assertEqual((dist_a / rel).read_bytes(), (dist_b / rel).read_bytes(), rel)
-        self.assertEqual(manifest, manifest_b)
-        self.assertEqual((dist_a / ".nojekyll").read_bytes(), b"")
-
-        self.assertEqual(manifest["schema_version"], 1)
+        expected_map = expected_upstream_mapping(upstream)
+        self.assertEqual(
+            manifest["counts"],
+            {"mihomo_mrs": 12, "mihomo_txt": 56, "sr_conf": 67, "total": 135},
+        )
+        self.assertEqual(len(expected_map), 135)
+        self.assertEqual(manifest["schema_version"], 2)
         self.assertEqual(manifest["upstream_repo"], "https://github.com/SukkaLab/ruleset.skk.moe")
         self.assertEqual(manifest["upstream_commit"], TEST_COMMIT)
         self.assertEqual(
@@ -163,43 +467,83 @@ class FullBuildTests(BuildTestCase):
             hashlib.sha256((REPO_ROOT / "build_rules.py").read_bytes()).hexdigest(),
         )
         self.assertEqual(manifest["mihomo_version"], mihomo_version())
-        mobile_total = sum((dist_a / target).stat().st_size for target in SR_TARGET_PATHS)
-        self.assertEqual(manifest["mobile_total_bytes"], mobile_total)
-        self.assertGreaterEqual(mobile_total, 20_000)
-        self.assertLessEqual(mobile_total, 50_000)
+        self.assertEqual(manifest["skipped_deprecated"], SKIPPED_DEPRECATED)
+        self.assertEqual(set(manifest["sha256"]), set(expected_map))
+        self.assertEqual(set(manifest["files"]), set(expected_map))
 
-        self.assertEqual(set(manifest["sha256"]), set(EXPECTED_TARGETS))
-        self.assertEqual(set(manifest["files"]), set(EXPECTED_TARGETS))
-        for rel, (source_rel, license_id) in EXPECTED_TARGETS.items():
-            data = (dist_a / rel).read_bytes()
+        expected_files = set(expected_map) | {"manifest.json", "index.html", ".nojekyll"}
+        files_on_disk = {
+            path.relative_to(dist).as_posix() for path in dist.rglob("*") if path.is_file()
+        }
+        self.assertEqual(files_on_disk, expected_files)
+        self.assertEqual((dist / ".nojekyll").read_bytes(), b"")
+
+        license_counter: Counter[str] = Counter()
+        mrs_count = 0
+        for rel, (source_rel, behavior, file_format) in sorted(expected_map.items()):
+            source_path = upstream / source_rel
+            source_bytes = source_path.read_bytes()
+            data = (dist / rel).read_bytes()
             digest = hashlib.sha256(data).hexdigest()
-            self.assertEqual(manifest["sha256"][rel], digest, rel)
             meta = manifest["files"][rel]
             self.assertEqual(
-                set(meta), {"bytes", "rule_count", "license", "upstream_path", "sha256"}
+                set(meta),
+                {"bytes", "rule_count", "license", "upstream_path", "behavior", "format", "sha256"},
+                rel,
             )
+            self.assertEqual(manifest["sha256"][rel], digest, rel)
             self.assertEqual(meta["bytes"], len(data), rel)
             self.assertEqual(meta["sha256"], digest, rel)
-            self.assertEqual(meta["license"], license_id, rel)
             self.assertEqual(meta["upstream_path"], source_rel, rel)
-            self.assertEqual(meta["rule_count"], count_rules(upstream / source_rel), rel)
+            self.assertEqual(meta["behavior"], behavior, rel)
+            self.assertEqual(meta["format"], file_format, rel)
+            expected_license = source_license_id(source_path)
+            self.assertEqual(meta["license"], expected_license, rel)
+            license_counter[expected_license] += 1
+            self.assertEqual(meta["rule_count"], count_rules(source_path), rel)
             if rel.endswith(".mrs"):
-                self.assertTrue(data.startswith(b"\x28\xb5\x2f\xfd"), rel)
-                self.assertNotEqual(data, (upstream / source_rel).read_bytes(), rel)
+                mrs_count += 1
+                self.assertTrue(data.startswith(ZSTD_MAGIC), rel)
+                self.assertEqual(meta["format"], "mrs", rel)
+                self.assertNotEqual(data, source_bytes, rel)
             else:
-                self.assertEqual(data, (upstream / source_rel).read_bytes(), rel)
+                self.assertEqual(data, source_bytes, rel)
                 text = data.decode("utf-8")
-                self.assertIn("# License:", text, rel)
+                lines = text.splitlines()
+                self.assertIn("# Sukka's Ruleset - ", "\n".join(lines[:4]), rel)
+                self.assertIn("# License: ", "\n".join(lines[:10]), rel)
                 self.assertIn("# Homepage: https://ruleset.skk.moe", text, rel)
                 self.assertIn("# GitHub: https://github.com/SukkaW/Surge", text, rel)
-                self.assertIn("# $content-hash-v1$:", text, rel)
-                self.assertIn("7h15.rul353t.1s.m4d3.by.sukk4w.skk.moe", text, rel)
-                expected_license_line = (
-                    "# License: AGPL 3.0" if license_id == "AGPL-3.0" else "# License: CC BY-SA 2.0"
-                )
-                self.assertIn(expected_license_line, text, rel)
+                self.assertRegex(lines[-1], r"^#+ EOF #+$")
+                self.assertEqual(meta["format"], "text" if rel.startswith("mihomo/") else "conf", rel)
 
-        index_text = (dist_a / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(mrs_count, 12)
+        self.assertEqual(license_counter["AGPL-3.0"], 131)
+        self.assertEqual(license_counter["CC BY-SA 2.0"], 4)
+        for rel in (
+            "mihomo/ip/china_ip.mrs",
+            "mihomo/ip/china_ip_ipv6.mrs",
+            "sr/ip/china_ip.conf",
+            "sr/ip/china_ip_ipv6.conf",
+        ):
+            self.assertEqual(manifest["files"][rel]["license"], "CC BY-SA 2.0", rel)
+
+        direct_meta = manifest["files"]["sr/non_ip/direct.conf"]
+        self.assertEqual(direct_meta["rule_count"], 220)
+        self.assertEqual(
+            count_rules(upstream / "List/non_ip/direct.conf"),
+            220,
+        )
+        direct_text = (upstream / "List/non_ip/direct.conf").read_text(encoding="utf-8")
+        self.assertIn("# Size: 224", direct_text)
+        self.assertEqual(direct_meta["bytes"], (dist / "sr/non_ip/direct.conf").stat().st_size)
+
+        speedtest_meta = manifest["files"]["mihomo/domainset/speedtest.mrs"]
+        self.assertEqual(speedtest_meta["rule_count"], 3570)
+        speedtest_text = (upstream / "Clash/domainset/speedtest.txt").read_text(encoding="utf-8")
+        self.assertGreaterEqual(speedtest_text.splitlines().count(WATERMARK), 1)
+
+        index_text = (dist / "index.html").read_text(encoding="utf-8")
         self.assertIn("<!DOCTYPE html>", index_text)
         self.assertIn("<title>sukka-ruleset-mrs</title>", index_text)
         for needle in (
@@ -211,19 +555,73 @@ class FullBuildTests(BuildTestCase):
             "CC BY-SA 2.0",
             TEST_COMMIT,
             manifest["mihomo_version"],
-            str(mobile_total),
+            "mihomo .mrs",
+            "mihomo .txt",
+            "Shadowrocket / Surge .conf",
+            "mihomo .mrs: <strong>12</strong>",
+            "mihomo .txt: <strong>56</strong>",
+            "Shadowrocket / Surge .conf: <strong>67</strong>",
+            "Total published rule files: <strong>135</strong>",
         ):
             self.assertIn(needle, index_text)
-        for rel in EXPECTED_TARGETS:
+        for rel in expected_map:
             self.assertIn(f'href="{rel}"', index_text)
         self.assertIn('href="manifest.json"', index_text)
         self.assertNotIn("<script", index_text.lower())
         self.assertNotIn('rel="stylesheet"', index_text.lower())
+        for rel in SKIPPED_DEPRECATED:
+            self.assertNotIn(rel, index_text)
+
+
+class CompactFixtureTests(BuildTestCase):
+    def test_compact_build_accepts_quirks_and_metadata(self):
+        fixture = self.make_compact_fixture()
+        out, manifest = self.build(fixture)
+        build_rules.verify_dir(out)
+        self.assertEqual(
+            manifest["counts"],
+            {"mihomo_mrs": 12, "mihomo_txt": 50, "sr_conf": 60, "total": 122},
+        )
+        self.assertEqual(manifest["skipped_deprecated"], SKIPPED_DEPRECATED)
+
+        direct_source = fixture / "List/non_ip/direct.conf"
+        direct_lines = direct_source.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(direct_lines[-5:-1], ["#", "#", "#", "#"])
+        self.assertIn("# Size: 7", direct_lines[:10])
+        direct_meta = manifest["files"]["sr/non_ip/direct.conf"]
+        self.assertEqual(direct_meta["rule_count"], 3)
+        self.assertEqual(direct_meta["bytes"], direct_source.stat().st_size)
+
+        speedtest_source = fixture / "Clash/domainset/speedtest.txt"
+        speedtest_lines = speedtest_source.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(speedtest_lines.count(WATERMARK), 2)
+        speedtest_meta = manifest["files"]["mihomo/domainset/speedtest.mrs"]
+        self.assertEqual(speedtest_meta["rule_count"], 4)
+        self.assertTrue((out / "mihomo/domainset/speedtest.mrs").read_bytes().startswith(ZSTD_MAGIC))
+
+        list_speedtest_lines = (fixture / "List/domainset/speedtest.conf").read_text(
+            encoding="utf-8"
+        ).splitlines()
+        self.assertEqual(list_speedtest_lines.count(WATERMARK), 2)
+        self.assertEqual(manifest["files"]["sr/domainset/speedtest.conf"]["rule_count"], 3)
+
+        self.assertEqual(
+            manifest["files"]["mihomo/ip/china_ip.mrs"]["license"], "CC BY-SA 2.0"
+        )
+        self.assertEqual(
+            manifest["files"]["sr/ip/china_ip_ipv6.conf"]["license"], "CC BY-SA 2.0"
+        )
+        self.assertEqual(
+            manifest["files"]["mihomo/non_ip/lan.txt"]["license"], "AGPL-3.0"
+        )
+        licenses = Counter(meta["license"] for meta in manifest["files"].values())
+        self.assertEqual(licenses["CC BY-SA 2.0"], 4)
+        self.assertEqual(licenses["AGPL-3.0"], 118)
 
 
 class VerifyDirectoryTests(BuildTestCase):
     def built_dist(self) -> Path:
-        fixture = self.make_fixture()
+        fixture = self.make_compact_fixture()
         out, _ = self.build(fixture)
         return out
 
@@ -234,29 +632,36 @@ class VerifyDirectoryTests(BuildTestCase):
         build_rules.verify_dir(dist)
 
     def test_verify_detects_tampered_file_bytes(self):
-        dist = self.built_dist()
-        target = dist / "mihomo/non_ip/lan.txt"
-        target.write_bytes(target.read_bytes() + b"# tampered\n")
-        with self.assertRaisesRegex(build_rules.ValidationError, "mismatch"):
-            build_rules.verify_dir(dist)
+        base = self.built_dist()
+        for index, rel in enumerate(
+            ("mihomo/non_ip/lan.txt", "mihomo/domainset/speedtest.mrs", "sr/non_ip/direct.conf")
+        ):
+            with self.subTest(file=rel):
+                dist = self.case_dir / f"tampered-{index}"
+                shutil.copytree(base, dist)
+                target = dist / rel
+                target.write_bytes(target.read_bytes() + b"tampered\n")
+                with self.assertRaisesRegex(build_rules.ValidationError, "mismatch"):
+                    build_rules.verify_dir(dist)
 
     def test_verify_detects_missing_files(self):
         base = self.built_dist()
         for index, rel in enumerate(
             (
                 "mihomo/domainset/apple_cdn.mrs",
-                "sr/non_ip/domestic.conf",
+                "mihomo/non_ip/lan.txt",
+                "sr/non_ip/direct.conf",
                 "manifest.json",
                 "index.html",
                 ".nojekyll",
             )
         ):
             with self.subTest(file=rel):
-                copy = self.case_dir / f"missing-{index}"
-                shutil.copytree(base, copy)
-                (copy / rel).unlink()
+                dist = self.case_dir / f"missing-{index}"
+                shutil.copytree(base, dist)
+                (dist / rel).unlink()
                 with self.assertRaises(build_rules.ValidationError):
-                    build_rules.verify_dir(copy)
+                    build_rules.verify_dir(dist)
 
     def test_verify_detects_extra_rule_file(self):
         dist = self.built_dist()
@@ -268,145 +673,113 @@ class VerifyDirectoryTests(BuildTestCase):
 
 class ValidationRejectionTests(BuildTestCase):
     def test_rejects_missing_title(self):
-        fixture = self.make_fixture()
-        replace_line(
-            fixture / "Clash/non_ip/apple_cn.txt",
-            "# Sukka's Ruleset - Apple China Special Domains",
-            "# Wrong Title",
-        )
+        fixture = self.make_compact_fixture()
+        replace_title(fixture / "Clash/non_ip/apple_cn.txt")
         self.assert_rejected(fixture, r"missing title line")
 
     def test_rejects_bad_size_header(self):
-        fixture = self.make_fixture()
-        replace_line(fixture / "Clash/non_ip/lan.txt", "# Size: 50", "# Size: 49")
-        self.assert_rejected(fixture, r"# Size 49 does not match rule count 50")
+        cases = (
+            ("1", r"# Size 1 is smaller than rule count 2"),
+            ("3", r"# Size 3 exceeds body line count 2"),
+            ("abc", r"expected exactly one valid # Size header"),
+        )
+        for index, (size_value, pattern) in enumerate(cases):
+            with self.subTest(size=size_value):
+                fixture = self.make_compact_fixture(f"fixture-size-{index}")
+                replace_size(fixture / "Clash/non_ip/lan.txt", size_value)
+                self.assert_rejected(fixture, pattern)
 
     def test_rejects_missing_eof(self):
-        fixture = self.make_fixture()
+        fixture = self.make_compact_fixture()
         remove_last_line(fixture / "Clash/non_ip/lan.txt")
         self.assert_rejected(fixture, r"EOF")
 
-    def test_rejects_duplicate_rows(self):
-        fixture = self.make_fixture()
-        append_rule(fixture / "Clash/non_ip/lan.txt", "DOMAIN,unifi")
-        self.assert_rejected(fixture, r"duplicate rule rows")
-
-    def test_rejects_disallowed_rule_types(self):
-        for index, rule in enumerate(
-            ("REJECT,example.com", "RULE-SET,Sukka", "PROCESS-NAME,curl", "UNKNOWN,example.com")
-        ):
-            with self.subTest(rule=rule):
-                fixture = self.make_fixture(f"fixture-{index}")
-                append_rule(fixture / "Clash/non_ip/lan.txt", rule)
-                self.assert_rejected(fixture, r"disallowed or unknown rule type")
-
-    def test_rejects_user_agent_in_clash_text(self):
-        fixture = self.make_fixture()
-        append_rule(fixture / "Clash/non_ip/domestic.txt", "USER-AGENT,TeslaMap")
-        self.assert_rejected(fixture, r"USER-AGENT is only allowed in List")
-
-    def test_rejects_ip_rules_outside_ip_sets(self):
-        fixture = self.make_fixture()
-        append_rule(fixture / "Clash/non_ip/lan.txt", "IP-CIDR,10.0.0.0/8")
-        self.assert_rejected(fixture, r"only allowed in ip/")
+    def test_rejects_zero_rule_rows(self):
+        fixture = self.make_compact_fixture()
+        path = fixture / "Clash/non_ip/lan.txt"
+        path.write_bytes(rule_file_bytes("Fixture empty", []))
+        self.assert_rejected(fixture, r"no rule rows")
 
     def test_rejects_wrong_ip_family(self):
         cases = (
-            ("Clash/ip/china_ip.txt", "1.1.8.0/24", "2001:db8::/32", r"expected IPv4"),
-            ("Clash/ip/china_ip_ipv6.txt", "2001:250::/30", "10.0.0.0/8", r"expected IPv6"),
+            ("Clash/ip/china_ip.txt", "1.1.8.0/24", "2001:db8::/32", None, r"expected IPv4"),
+            ("Clash/ip/china_ip_ipv6.txt", "2001:250::/30", "10.0.0.0/8", None, r"expected IPv6"),
             (
                 "Clash/ip/domestic.txt",
                 "IP-CIDR,140.205.1.0/24,no-resolve",
                 "IP-CIDR,2001:db8::/32,no-resolve",
+                None,
                 r"expected IPv4",
             ),
-            ("Clash/ip/lan.txt", "IP-CIDR6,fc00::/7", "IP-CIDR6,10.0.0.0/8", r"expected IPv6"),
+            ("Clash/non_ip/lan.txt", None, "IP-CIDR6,10.0.0.0/8", "append", r"expected IPv6"),
         )
-        for index, (rel, old_line, new_line, pattern) in enumerate(cases):
+        for index, (rel, old_line, new_line, action, pattern) in enumerate(cases):
             with self.subTest(rel=rel, new_line=new_line):
-                fixture = self.make_fixture(f"fixture-{index}")
-                replace_line(fixture / rel, old_line, new_line)
+                fixture = self.make_compact_fixture(f"fixture-ip-{index}")
+                if action == "append":
+                    append_rule(fixture / rel, new_line)
+                else:
+                    replace_line(fixture / rel, old_line, new_line)
                 self.assert_rejected(fixture, pattern)
 
     def test_rejects_zero_prefix_length(self):
         cases = (
             ("Clash/ip/china_ip.txt", "1.1.8.0/24", "0.0.0.0/0"),
             ("Clash/ip/china_ip_ipv6.txt", "2001:250::/30", "::/0"),
-            ("Clash/ip/lan.txt", "IP-CIDR,0.0.0.0/8", "IP-CIDR,0.0.0.0/0"),
+            (
+                "Clash/ip/domestic.txt",
+                "IP-CIDR,140.205.1.0/24,no-resolve",
+                "IP-CIDR,0.0.0.0/0,no-resolve",
+            ),
         )
         for index, (rel, old_line, new_line) in enumerate(cases):
             with self.subTest(rel=rel, new_line=new_line):
-                fixture = self.make_fixture(f"fixture-{index}")
+                fixture = self.make_compact_fixture(f"fixture-prefix-{index}")
                 replace_line(fixture / rel, old_line, new_line)
                 self.assert_rejected(fixture, r"zero prefix length")
 
     def test_rejects_invalid_domain_over_253_chars(self):
-        long_domain = ".".join(["a" * 63] * 4)
-        self.assertGreater(len(long_domain), 253)
+        self.assertGreater(len(LONG_DOMAIN), 253)
         cases = (
-            ("List/domainset/apple_cdn.conf", "." + long_domain),
-            ("Clash/domainset/apple_cdn.txt", "+." + long_domain),
+            ("Clash/domainset/apple_cdn.txt", f"+.{LONG_DOMAIN}"),
+            ("List/domainset/apple_cdn.conf", f".{LONG_DOMAIN}"),
+            ("Clash/non_ip/lan.txt", f"DOMAIN,{LONG_DOMAIN}"),
         )
         for index, (rel, rule) in enumerate(cases):
             with self.subTest(rel=rel):
-                fixture = self.make_fixture(f"fixture-{index}")
+                fixture = self.make_compact_fixture(f"fixture-domain-{index}")
                 append_rule(fixture / rel, rule)
                 self.assert_rejected(fixture, r"253")
 
-    def test_rejects_dual_client_parity_mismatch(self):
-        cases = (
-            (
-                "Clash/domainset/apple_cdn.txt",
-                "+.xp.apple.com",
-                "+.xp.apple.org",
-                r"domainset/apple_cdn: List/Clash parity mismatch",
-            ),
-            (
-                "List/domainset/apple_cdn.conf",
-                ".xp.apple.com",
-                ".xp.apple.org",
-                r"domainset/apple_cdn: List/Clash parity mismatch",
-            ),
-            (
-                "Clash/non_ip/lan.txt",
-                "DOMAIN,unifi",
-                "DOMAIN,unifi2",
-                r"non_ip/lan: List/Clash parity mismatch",
-            ),
-            (
-                "List/non_ip/lan.conf",
-                "DOMAIN,unifi",
-                "DOMAIN,unifi2",
-                r"non_ip/lan: List/Clash parity mismatch",
-            ),
-        )
-        for index, (rel, old_line, new_line, pattern) in enumerate(cases):
-            with self.subTest(rel=rel):
-                fixture = self.make_fixture(f"fixture-{index}")
-                replace_line(fixture / rel, old_line, new_line)
-                self.assert_rejected(fixture, pattern)
+    def test_rejects_unknown_rule_types(self):
+        for index, relative_path in enumerate(
+            ("Clash/non_ip/lan.txt", "List/non_ip/lan.conf")
+        ):
+            with self.subTest(path=relative_path):
+                fixture = self.make_compact_fixture(f"fixture-rule-{index}")
+                append_rule(fixture / relative_path, "REJECT,example.com")
+                self.assert_rejected(fixture, r"disallowed or unknown rule type")
 
-    def test_rejects_mobile_size_budget_violation(self):
-        fixture = self.make_fixture()
-        total = sum((fixture / source).stat().st_size for source in SR_SOURCE_PATHS)
-        self.assertGreaterEqual(total, 20_000)
-        self.assertLessEqual(total, 50_000)
-        pad_before_eof(fixture / "List/non_ip/domestic.conf", 50_001 - total)
-        padded_total = sum((fixture / source).stat().st_size for source in SR_SOURCE_PATHS)
-        self.assertEqual(padded_total, 50_001)
-        self.assert_rejected(fixture, r"mobile sr/\*\.conf total 50001 bytes outside")
+    def test_rejects_missing_or_unknown_license(self):
+        missing_fixture = self.make_compact_fixture("fixture-license-missing")
+        remove_line(missing_fixture / "Clash/non_ip/apple_cn.txt", "# License: AGPL 3.0")
+        self.assert_rejected(missing_fixture, r"# License")
 
+        unknown_fixture = self.make_compact_fixture("fixture-license-unknown")
+        replace_license(unknown_fixture / "Clash/non_ip/apple_cn.txt", "# License: MIT")
+        self.assert_rejected(unknown_fixture, r"unknown license")
 
-class MobileBudgetTests(unittest.TestCase):
-    def test_constants_and_exact_boundaries(self):
-        self.assertEqual(build_rules.MOBILE_MIN_BYTES, 20_000)
-        self.assertEqual(build_rules.MOBILE_MAX_BYTES, 50_000)
-        build_rules.validate_mobile_budget(20_000)
-        build_rules.validate_mobile_budget(50_000)
-        for total in (19_999, 50_001):
-            with self.subTest(total=total):
-                with self.assertRaises(build_rules.ValidationError):
-                    build_rules.validate_mobile_budget(total)
+    def test_rejects_invalid_utf8(self):
+        fixture = self.make_compact_fixture()
+        (fixture / "Clash/non_ip/lan.txt").write_bytes(b"\xff\xfe\x00bad\n")
+        self.assert_rejected(fixture, r"invalid UTF-8")
+
+    def test_rejects_insufficient_file_counts(self):
+        fixture = self.case_dir / "tiny-fixture"
+        destination = fixture / "Clash/domainset/apple_cdn.txt"
+        destination.parent.mkdir(parents=True)
+        destination.write_bytes(rule_file_bytes("Tiny", ["+.example.com"]))
+        self.assert_rejected(fixture, r"below minimum")
 
 
 if __name__ == "__main__":

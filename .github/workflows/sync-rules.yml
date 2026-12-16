@@ -116,6 +116,18 @@ jobs:
         if: steps.check.outputs.should_build == 'true'
         run: |
           set -euo pipefail
+          LOCAL_MANIFEST_SHA=$(sha256sum dist/manifest.json | awk '{print $1}')
+          REMOTE_MANIFEST_SHA=""
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch --force origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages
+            if git cat-file -e refs/remotes/origin/gh-pages:manifest.json 2>/dev/null; then
+              REMOTE_MANIFEST_SHA=$(git show refs/remotes/origin/gh-pages:manifest.json | sha256sum | awk '{print $1}')
+            fi
+          fi
+          if [ "$LOCAL_MANIFEST_SHA" = "$REMOTE_MANIFEST_SHA" ]; then
+            echo "gh-pages already publishes manifest sha256 $LOCAL_MANIFEST_SHA; skipping publish"
+            exit 0
+          fi
           cleanup() {
             git worktree remove --force _gh_pages >/dev/null 2>&1 || rm -rf _gh_pages
           }
@@ -123,21 +135,13 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           rm -rf _gh_pages
-          if git show-ref --verify --quiet refs/remotes/origin/gh-pages; then
-            git worktree add --force --detach _gh_pages refs/remotes/origin/gh-pages
-          else
-            git worktree add --force --detach _gh_pages HEAD
-            git -C _gh_pages checkout --orphan gh-pages
-          fi
+          git worktree add --force --detach _gh_pages HEAD
+          git -C _gh_pages checkout --orphan gh-pages-snapshot
           find _gh_pages -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
           cp -a dist/. _gh_pages/
           git -C _gh_pages add -A
-          if [ -n "$(git -C _gh_pages status --porcelain)" ]; then
-            git -C _gh_pages commit -m "Deploy ruleset ${UPSTREAM_COMMIT}"
-            git -C _gh_pages push origin HEAD:gh-pages
-          else
-            echo "gh-pages branch is already up to date"
-          fi
+          git -C _gh_pages commit -m "Deploy ruleset ${UPSTREAM_COMMIT}"
+          git -C _gh_pages push --force origin HEAD:gh-pages
 
       - name: Configure GitHub Pages
         if: steps.check.outputs.should_build == 'true'
@@ -167,6 +171,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
+          import concurrent.futures
           import hashlib
           import json
           import os
@@ -178,6 +183,7 @@ jobs:
           EXPECTED_MANIFEST_SHA = os.environ["EXPECTED_MANIFEST_SHA"]
           ATTEMPTS = 12
           DELAY_SECONDS = 5
+          MAX_WORKERS = 8
 
 
           def fetch(path):
@@ -195,6 +201,34 @@ jobs:
                   return response.read()
 
 
+          def verify_file(path, expected_sha):
+              data = fetch(path)
+              actual_sha = hashlib.sha256(data).hexdigest()
+              if actual_sha != expected_sha:
+                  raise RuntimeError(
+                      f"sha256 mismatch (expected {expected_sha}, got {actual_sha})"
+                  )
+
+
+          def verify_all(expected):
+              errors = []
+              with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+                  futures = {
+                      executor.submit(verify_file, path, expected_sha): path
+                      for path, expected_sha in expected.items()
+                  }
+                  for future in concurrent.futures.as_completed(futures):
+                      path = futures[future]
+                      try:
+                          future.result()
+                      except Exception as exc:
+                          errors.append(f"{path}: {exc}")
+              if errors:
+                  first_errors = "; ".join(sorted(errors)[:5])
+                  suffix = f" ... and {len(errors) - 5} more" if len(errors) > 5 else ""
+                  raise RuntimeError(first_errors + suffix)
+
+
           for attempt in range(1, ATTEMPTS + 1):
               try:
                   manifest_data = fetch("manifest.json")
@@ -204,16 +238,20 @@ jobs:
                           f"manifest.json sha256 mismatch (expected {EXPECTED_MANIFEST_SHA}, got {actual_manifest_sha})"
                       )
                   manifest = json.loads(manifest_data.decode("utf-8"))
-                  expected = manifest["sha256"]
-                  if not isinstance(expected, dict) or len(expected) != 12:
-                      raise RuntimeError("manifest.json does not list 12 rule files")
-                  for path, expected_sha in sorted(expected.items()):
-                      data = fetch(path)
-                      actual_sha = hashlib.sha256(data).hexdigest()
-                      if actual_sha != expected_sha:
-                          raise RuntimeError(
-                              f"{path}: sha256 mismatch (expected {expected_sha}, got {actual_sha})"
-                          )
+                  if manifest.get("schema_version") != 2:
+                      raise RuntimeError("manifest.json schema_version is not 2")
+                  expected = manifest.get("sha256")
+                  counts = manifest.get("counts")
+                  if (
+                      not isinstance(expected, dict)
+                      or not expected
+                      or not isinstance(counts, dict)
+                      or counts.get("total") != len(expected)
+                  ):
+                      raise RuntimeError(
+                          "manifest.json sha256 table is empty or inconsistent with counts.total"
+                      )
+                  verify_all(expected)
                   print(f"Live smoke check passed on attempt {attempt}: manifest.json and {len(expected)} files match")
                   break
               except Exception as exc:
