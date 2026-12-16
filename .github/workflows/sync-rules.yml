@@ -15,10 +15,9 @@ on:
       - main
     paths-ignore:
       - README.md
-      - NOTICE
-      - LICENSE
 
 permissions:
+  actions: read
   contents: write
   pages: write
   id-token: write
@@ -60,6 +59,7 @@ jobs:
         id: check
         env:
           FORCE_REBUILD: ${{ inputs.force_rebuild || 'false' }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           should_build=true
@@ -70,7 +70,12 @@ jobs:
                 remote_commit=$(git show refs/remotes/origin/gh-pages:manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("upstream_commit") or "")')
                 remote_builder=$(git show refs/remotes/origin/gh-pages:manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("builder_sha256") or "")')
                 if [ "$remote_commit" = "$UPSTREAM_COMMIT" ] && [ "$remote_builder" = "$BUILDER_SHA" ]; then
-                  should_build=false
+                  previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sync-rules.yml/runs?branch=main&status=completed&per_page=1" --jq '.workflow_runs[0] | [.head_sha,.conclusion] | join(" ")' || true)
+                  remote_sha=$(git show refs/remotes/origin/gh-pages:manifest.json | sha256sum | cut -d' ' -f1)
+                  live_sha=$(curl -fsS --max-time 30 "https://zhzy223.github.io/sukka-ruleset-mrs/manifest.json" | sha256sum | cut -d' ' -f1 || true)
+                  if [ "$previous" = "$GITHUB_SHA success" ] && [ "$remote_sha" = "$live_sha" ]; then
+                    should_build=false
+                  fi
                 fi
               fi
             fi
@@ -106,8 +111,9 @@ jobs:
           set -euo pipefail
           rm -rf dist
           python3 build_rules.py build --source-dir _upstream --mihomo ./_mihomo/mihomo --out-dir dist --upstream-commit "$UPSTREAM_COMMIT"
-          if [ -f LICENSE ]; then cp LICENSE dist/LICENSE; fi
-          if [ -f NOTICE ]; then cp NOTICE dist/NOTICE; fi
+          cp LICENSE NOTICE dist/
+          cmp LICENSE dist/LICENSE
+          cmp NOTICE dist/NOTICE
           python3 build_rules.py verify --out-dir dist
           MANIFEST_SHA=$(sha256sum dist/manifest.json | awk '{print $1}')
           echo "manifest_sha256=$MANIFEST_SHA" >> "$GITHUB_OUTPUT"
@@ -124,7 +130,7 @@ jobs:
               REMOTE_MANIFEST_SHA=$(git show refs/remotes/origin/gh-pages:manifest.json | sha256sum | awk '{print $1}')
             fi
           fi
-          if [ "$LOCAL_MANIFEST_SHA" = "$REMOTE_MANIFEST_SHA" ]; then
+          if [ "$LOCAL_MANIFEST_SHA" = "$REMOTE_MANIFEST_SHA" ] && git diff --quiet refs/remotes/origin/gh-pages HEAD -- LICENSE NOTICE; then
             echo "gh-pages already publishes manifest sha256 $LOCAL_MANIFEST_SHA; skipping publish"
             exit 0
           fi

@@ -68,6 +68,9 @@ SR_RULE_TYPES = frozenset(
         "PROCESS-NAME",
         "URL-REGEX",
         "DEST-PORT",
+        "GEOIP",
+        "SRC-IP",
+        "PROTOCOL",
         "AND",
         "OR",
         "NOT",
@@ -263,6 +266,21 @@ def _validate_rule_row(spec: RuleFileSpec, row: str, upstream_path: str) -> None
     if rule_type in ("DST-PORT", "SRC-PORT", "DEST-PORT"):
         if len(parts) != 2 or not PORT_RE.fullmatch(parts[1]):
             raise ValidationError(f"{label}: malformed {rule_type} rule")
+        ports = [int(port) for port in parts[1].split("-")]
+        if not 1 <= ports[0] <= ports[-1] <= 65535:
+            raise ValidationError(f"{label}: invalid port range")
+        return
+    if rule_type == "SRC-IP":
+        if len(parts) != 2:
+            raise ValidationError(f"{label}: invalid source")
+        try:
+            ipaddress.ip_network(parts[1], strict=False)
+        except ValueError as exc:
+            raise ValidationError(f"{label}: invalid source") from exc
+        return
+    if rule_type == "PROTOCOL":
+        if len(parts) != 2 or not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", parts[1]):
+            raise ValidationError(f"{label}: invalid protocol")
         return
     if rule_type == "GEOIP":
         if len(parts) not in (2, 3) or not parts[1]:
@@ -275,8 +293,14 @@ def _validate_rule_row(spec: RuleFileSpec, row: str, upstream_path: str) -> None
             raise ValidationError(f"{label}: malformed {rule_type} rule")
         return
     if rule_type in ("AND", "OR", "NOT"):
-        if not row.partition(",")[2].strip():
+        expression = row.partition(",")[2].strip()
+        if not re.fullmatch(r"\(\s*\([^()]+\)(?:\s*,\s*\([^()]+\))*\s*\)", expression):
             raise ValidationError(f"{label}: malformed {rule_type} rule")
+        children = re.findall(r"\(([^()]+)\)", expression)
+        if (len(children) == 1) != (rule_type == "NOT"):
+            raise ValidationError(f"{label}: invalid operand count")
+        for child in children:
+            _validate_rule_row(spec, child.strip(), upstream_path)
         return
     raise ValidationError(f"{label}: disallowed or unknown rule type {rule_type!r}")
 
@@ -434,6 +458,21 @@ def _mihomo_version(mihomo: str) -> str:
     return output.splitlines()[0]
 
 
+def _coverage(behavior: str, rows) -> set[str]:
+    if behavior == "ipcidr":
+        networks = (ipaddress.ip_network(row, strict=False) for row in rows)
+        return {str(net) for net in ipaddress.collapse_addresses(networks)}
+    domains = {row.lower() for row in rows}
+    suffixes = {row[2:] for row in domains if row.startswith("+.")}
+    result = set()
+    for row in domains:
+        labels = row.removeprefix("+.").split(".")
+        start = 1 if row.startswith("+.") else 0
+        if not any(".".join(labels[i:]) in suffixes for i in range(start, len(labels))):
+            result.add(row)
+    return result
+
+
 def _compile_mrs(
     spec: RuleFileSpec,
     raw_bytes: bytes,
@@ -466,6 +505,9 @@ def _compile_mrs(
         )
     expected_set = {row.lower() for row in expected_rows}
     decoded_set = {row.lower() for row in decoded_rows}
+    if expected_set != decoded_set:
+        expected_set = _coverage(spec.behavior, expected_set)
+        decoded_set = _coverage(spec.behavior, decoded_set)
     if decoded_set != expected_set:
         missing = sorted(expected_set - decoded_set)[:5]
         extra = sorted(decoded_set - expected_set)[:5]
@@ -533,7 +575,7 @@ th {{ background: #f6f8fa; }}
 <body>
 <main>
 <h1>sukka-ruleset-mrs</h1>
-<p>Full public mirror of the Sukka Ruleset compiled for mihomo (MRS/classical) and Shadowrocket / Surge (List format). Rule data, headers, and licenses originate from <a href="https://github.com/SukkaLab/ruleset.skk.moe">SukkaLab/ruleset.skk.moe</a>, maintained by <a href="https://skk.moe">Sukka</a>, with upstream rules in <a href="https://github.com/SukkaW/Surge">SukkaW/Surge</a>. Source code and build workflow: <a href="https://github.com/Zhzy223/sukka-ruleset-mrs">Zhzy223/sukka-ruleset-mrs</a>.</p>
+<p>Unofficial mirror of active Clash and List rules from <a href="https://github.com/SukkaLab/ruleset.skk.moe">SukkaLab/ruleset.skk.moe</a>, maintained by <a href="https://skk.moe">Sukka</a>. Text files retain their headers. MRS entries link to the original data through the manifest’s upstream path and revision. <a href="https://github.com/SukkaW/Surge">Upstream project</a> · <a href="https://github.com/Zhzy223/sukka-ruleset-mrs">Build source</a></p>
 <p>Dual license: <code>AGPL-3.0</code> for code and general rule sets; <code>CC BY-SA 2.0</code> for the Mainland China CIDR data sets. See <a href="LICENSE">LICENSE</a>, <a href="NOTICE">NOTICE</a>, and each file header.</p>
 <p class="meta">Upstream commit: <code>{commit_text}</code><br>
 mihomo version: <code>{version}</code><br>
@@ -632,6 +674,11 @@ def verify_dir(out_dir: Path | str) -> dict:
             raise ValidationError(f"manifest.json: malformed metadata for {path}")
         if meta["sha256"] != sha_map[path]:
             raise ValidationError(f"manifest.json: conflicting sha256 for {path}")
+        spec = spec_for_upstream_path(meta["upstream_path"])
+        if (spec.output_path != path or spec.behavior != meta["behavior"]
+                or spec.format != meta["format"] or type(meta["rule_count"]) is not int
+                or meta["rule_count"] <= 0):
+            raise ValidationError(f"manifest.json: inconsistent metadata for {path}")
         if meta["license"] not in ("AGPL-3.0", "CC BY-SA 2.0"):
             raise ValidationError(f"manifest.json: invalid license for {path}")
         file_path = out / path
@@ -650,8 +697,8 @@ def verify_dir(out_dir: Path | str) -> dict:
     for required in ("index.html", ".nojekyll"):
         if not (out / required).is_file():
             raise ValidationError(f"missing required file: {required}")
-    if (out / "index.html").stat().st_size == 0:
-        raise ValidationError("index.html is empty")
+    if (out / "index.html").read_bytes() != _render_index(manifest).encode("utf-8"):
+        raise ValidationError("index.html differs from manifest")
     if (out / ".nojekyll").read_bytes() != b"":
         raise ValidationError(".nojekyll must be empty")
     allowed = expected_paths | {"manifest.json", "index.html", ".nojekyll", "LICENSE", "NOTICE"}

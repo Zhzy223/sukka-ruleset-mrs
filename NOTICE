@@ -1,7 +1,7 @@
-Sukka Ruleset 完整镜像与 mihomo MRS 构建
+Sukka Ruleset 的 Clash 与 List 镜像及 mihomo MRS 构建
 第三方归属与许可声明
 
-本仓库全部规则数据来自 Sukka Ruleset。本仓库为非官方完整镜像与 mihomo .mrs 二进制构建，不提供任何担保。
+本仓库全部规则数据来自 Sukka Ruleset。镜像覆盖 Clash 与 List 的 domainset、non_ip 和 ip 活跃规则，提供非官方 mihomo .mrs 构建，不提供任何担保。
 
 1. Sukka Ruleset
 
@@ -38,4 +38,4 @@ CI 使用 MetaCubeX/mihomo v1.19.35 将规则编译为 .mrs，并在发布前验
 
 4. 上游声明保留
 
-本仓库完整保留所发布上游规则文件的文件头、水印与许可声明。各文件的具体来源和许可以相应文件头为准；完整许可文本见 LICENSE。
+文本文件逐字节保留上游文件头、水印及许可。MRS 保留规则数据及其中的水印域名，二进制格式不含注释。原文件可按 manifest.json 的 upstream_commit 与 upstream_path 在上游仓库查阅。LICENSE 收录 AGPL-3.0。CC BY-SA 2.0 全文见 https://creativecommons.org/licenses/by-sa/2.0/legalcode 。

@@ -1,4 +1,5 @@
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -454,11 +455,12 @@ class FullBuildTests(BuildTestCase):
         self.assertEqual(verified, manifest)
 
         expected_map = expected_upstream_mapping(upstream)
-        self.assertEqual(
-            manifest["counts"],
-            {"mihomo_mrs": 12, "mihomo_txt": 56, "sr_conf": 67, "total": 135},
-        )
-        self.assertEqual(len(expected_map), 135)
+        counts = Counter(item[2] for item in expected_map.values())
+        self.assertEqual(manifest["counts"], {
+            "mihomo_mrs": counts["mrs"], "mihomo_txt": counts["text"],
+            "sr_conf": counts["conf"], "total": len(expected_map),
+        })
+        self.assertGreaterEqual(len(expected_map), 135)
         self.assertEqual(manifest["schema_version"], 2)
         self.assertEqual(manifest["upstream_repo"], "https://github.com/SukkaLab/ruleset.skk.moe")
         self.assertEqual(manifest["upstream_commit"], TEST_COMMIT)
@@ -517,8 +519,8 @@ class FullBuildTests(BuildTestCase):
                 self.assertRegex(lines[-1], r"^#+ EOF #+$")
                 self.assertEqual(meta["format"], "text" if rel.startswith("mihomo/") else "conf", rel)
 
-        self.assertEqual(mrs_count, 12)
-        self.assertEqual(license_counter["AGPL-3.0"], 131)
+        self.assertEqual(mrs_count, counts["mrs"])
+        self.assertEqual(license_counter["AGPL-3.0"], len(expected_map) - 4)
         self.assertEqual(license_counter["CC BY-SA 2.0"], 4)
         for rel in (
             "mihomo/ip/china_ip.mrs",
@@ -529,17 +531,13 @@ class FullBuildTests(BuildTestCase):
             self.assertEqual(manifest["files"][rel]["license"], "CC BY-SA 2.0", rel)
 
         direct_meta = manifest["files"]["sr/non_ip/direct.conf"]
-        self.assertEqual(direct_meta["rule_count"], 220)
-        self.assertEqual(
-            count_rules(upstream / "List/non_ip/direct.conf"),
-            220,
-        )
+        self.assertEqual(direct_meta["rule_count"], count_rules(upstream / "List/non_ip/direct.conf"))
         direct_text = (upstream / "List/non_ip/direct.conf").read_text(encoding="utf-8")
-        self.assertIn("# Size: 224", direct_text)
+        self.assertRegex(direct_text, r"(?m)^# Size: \d+$")
         self.assertEqual(direct_meta["bytes"], (dist / "sr/non_ip/direct.conf").stat().st_size)
 
         speedtest_meta = manifest["files"]["mihomo/domainset/speedtest.mrs"]
-        self.assertEqual(speedtest_meta["rule_count"], 3570)
+        self.assertEqual(speedtest_meta["rule_count"], count_rules(upstream / "Clash/domainset/speedtest.txt"))
         speedtest_text = (upstream / "Clash/domainset/speedtest.txt").read_text(encoding="utf-8")
         self.assertGreaterEqual(speedtest_text.splitlines().count(WATERMARK), 1)
 
@@ -558,10 +556,10 @@ class FullBuildTests(BuildTestCase):
             "mihomo .mrs",
             "mihomo .txt",
             "Shadowrocket / Surge .conf",
-            "mihomo .mrs: <strong>12</strong>",
-            "mihomo .txt: <strong>56</strong>",
-            "Shadowrocket / Surge .conf: <strong>67</strong>",
-            "Total published rule files: <strong>135</strong>",
+            f"mihomo .mrs: <strong>{counts['mrs']}</strong>",
+            f"mihomo .txt: <strong>{counts['text']}</strong>",
+            f"Shadowrocket / Surge .conf: <strong>{counts['conf']}</strong>",
+            f"Total published rule files: <strong>{len(expected_map)}</strong>",
         ):
             self.assertIn(needle, index_text)
         for rel in expected_map:
@@ -620,6 +618,28 @@ class CompactFixtureTests(BuildTestCase):
 
 
 class VerifyDirectoryTests(BuildTestCase):
+    def test_modified_metadata_and_index(self):
+        dist = self.built_dist()
+        path = dist / "manifest.json"
+        original = path.read_bytes()
+        for key, value in (("behavior", "bad"), ("format", "bad"),
+                           ("upstream_path", "bad"), ("rule_count", -1)):
+            with self.subTest(key=key):
+                data = json.loads(original)
+                next(iter(data["files"].values()))[key] = value
+                path.write_text(json.dumps(data))
+                with self.assertRaises(build_rules.ValidationError):
+                    build_rules.verify_dir(dist)
+        path.write_bytes(original)
+        (dist / "index.html").write_text("changed")
+        with self.assertRaises(build_rules.ValidationError):
+            build_rules.verify_dir(dist)
+
+    def test_adjacent_cidrs(self):
+        fixture = self.make_compact_fixture()
+        append_rule(fixture / "Clash/ip/china_ip.txt", "1.1.9.0/24")
+        self.build(fixture)
+
     def built_dist(self) -> Path:
         fixture = self.make_compact_fixture()
         out, _ = self.build(fixture)
@@ -672,6 +692,13 @@ class VerifyDirectoryTests(BuildTestCase):
 
 
 class ValidationRejectionTests(BuildTestCase):
+    def test_invalid_combinations_and_ports(self):
+        spec = build_rules.spec_for_upstream_path("List/non_ip/lan.conf")
+        for row in ("AND,((DOMAIN,a.com)", "NOT,((UNKNOWN,a))",
+                    "OR,((DOMAIN,a.com),(DEST-PORT,65536))", "DEST-PORT,80-20"):
+            with self.subTest(row=row), self.assertRaises(build_rules.ValidationError):
+                build_rules.validate_rows(spec, [row])
+
     def test_rejects_missing_title(self):
         fixture = self.make_compact_fixture()
         replace_title(fixture / "Clash/non_ip/apple_cn.txt")

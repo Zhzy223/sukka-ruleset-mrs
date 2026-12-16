@@ -1,4 +1,4 @@
-# Sukka Ruleset 完整镜像与 mihomo MRS 构建
+# Sukka Ruleset 的 Clash 与 List 镜像及 mihomo MRS 构建
 
 > **上游来源与声明**
 >
@@ -8,7 +8,7 @@
 > - 同步镜像：<https://github.com/SukkaLab/ruleset.skk.moe>
 > - 官方站点：<https://ruleset.skk.moe>
 >
-> 本仓库是依照 Sukka 的镜像说明，从 `SukkaLab/ruleset.skk.moe` 同步的**非官方完整镜像与 mihomo `.mrs` 二进制构建**，不提供任何担保。上游原始文件与使用说明请访问上述官方来源。
+> 本非官方镜像同步上游 `Clash/` 和 `List/` 中 `domainset`、`non_ip`、`ip` 三层的活跃规则，不提供任何担保。其他格式与模块请访问上述官方来源。
 
 ## 镜像范围与订阅地址
 
@@ -41,7 +41,7 @@ https://zhzy223.github.io/sukka-ruleset-mrs/mihomo/domainset/apple_cdn.mrs
 
 ### 文件清单与弃用项
 
-上游 3 份标注 `Deprecated` 的空占位文件 `domainset/reject_sukka`、`non_ip/apple_cdn`、`non_ip/global_plus` 不发布，已记录在 `manifest.json` 的 `skipped_deprecated` 中。
+两种格式各有 3 份标注 `Deprecated` 的占位文件，共 6 份，分别对应 `domainset/reject_sukka`、`non_ip/apple_cdn`、`non_ip/global_plus`。清单的 `skipped_deprecated` 列出全部跳过的路径。
 
 完整文件清单、条数、字节数、许可与 SHA-256 见[页面索引](https://zhzy223.github.io/sukka-ruleset-mrs/)与 [`manifest.json`](https://zhzy223.github.io/sukka-ruleset-mrs/manifest.json)。
 
@@ -53,7 +53,7 @@ https://zhzy223.github.io/sukka-ruleset-mrs/mihomo/domainset/apple_cdn.mrs
 
 ### 广告规则与内存
 
-根据 SukkaW 上游 README，`reject`、`reject_extra` 与 `reject_phishing` 合计超过 64 万个域名。即使使用 `.mrs` 格式，在移动设备上启用 `reject_extra` 前也应评估客户端内存占用。已经使用独立 AdGuard 时，可以省略全部 `reject*` 规则组。
+在移动设备上启用 `reject_extra` 前请评估内存占用。各文件的输入条数见清单，各组之间可能存在重复。
 
 ### IP-ASN 数据
 
@@ -110,6 +110,8 @@ rules:
 
 将 `[PROXY]` 替换为实际策略名称，并保持 `DOMAIN-SET`、`RULE-SET` 非 IP 规则、IP 规则的先后顺序。
 
+示例中的中国大陆 IP 列表没有逐条指定 `no-resolve`。域名请求落到这组规则时可能触发本地 DNS 查询，请根据设备的 DNS 策略决定是否启用。列表沿用上游 List 格式，各客户端对进程、协议及 ASN 规则的支持可能不同。
+
 ```ini
 [Rule]
 DOMAIN-SET,https://zhzy223.github.io/sukka-ruleset-mrs/sr/domainset/reject.conf,REJECT
@@ -122,9 +124,9 @@ FINAL,[PROXY]
 
 - GitHub Actions 按 UTC 计划 `15 */4 * * *` 每 4 小时从 <https://github.com/SukkaLab/ruleset.skk.moe> 同步。
 - 使用固定版本 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) `v1.19.35`，转换程序先通过 SHA-256 校验，再编译全部 12 份 `.mrs` 文件。
-- 每份 `.mrs` 均须通过解码往返的集合等价检查，确认解码结果与输入规则集合完全一致。
+- 每份 `.mrs` 均须解码并核对域名或网段覆盖范围。合并相邻网段或冗余子域后，解码条数可能少于输入条数。
 - 全部 135 份文件通过文件头、大小与语法检查后，才会原子部署到 GitHub Pages；随后并行执行线上 SHA-256 冒烟校验。
-- 任一检查失败都会中止部署，线上继续保留上一次成功发布的版本。
+- 构建校验失败会阻止部署。上线校验失败会标记工作流失败，已部署的内容不会自动回滚。下次定时运行会重新构建，也可手动选择 `force_rebuild`。
 
 ## 许可与第三方归属
 
