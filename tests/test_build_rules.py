@@ -618,6 +618,23 @@ class CompactFixtureTests(BuildTestCase):
 
 
 class VerifyDirectoryTests(BuildTestCase):
+    def test_manifest_provenance(self):
+        dist = self.built_dist()
+        path = dist / "manifest.json"
+        original = path.read_text()
+        for key, value in (("upstream_repo", ""), ("builder_sha256", "0"*64),
+                           ("upstream_commit", "bad"), ("mihomo_version", None)):
+            for missing in (False, True):
+                with self.subTest(key=key, missing=missing):
+                    data = json.loads(original)
+                    if missing:
+                        del data[key]
+                    else:
+                        data[key] = value
+                    path.write_text(json.dumps(data))
+                    with self.assertRaises(build_rules.ValidationError):
+                        build_rules.verify_dir(dist)
+
     def test_modified_metadata_and_index(self):
         dist = self.built_dist()
         path = dist / "manifest.json"

@@ -41,6 +41,8 @@ https://zhzy223.github.io/sukka-ruleset-mrs/mihomo/domainset/apple_cdn.mrs
 
 ### 文件清单与弃用项
 
+请用构建时的同一版 `build_rules.py` 执行 `verify`。脚本会核对自身 SHA-256、上游仓库和版本字段。手工指定上游提交时，请使用完整的 40 位小写提交哈希。
+
 两种格式各有 3 份标注 `Deprecated` 的占位文件，共 6 份，分别对应 `domainset/reject_sukka`、`non_ip/apple_cdn`、`non_ip/global_plus`。清单的 `skipped_deprecated` 列出全部跳过的路径。
 
 完整文件清单、条数、字节数、许可与 SHA-256 见[页面索引](https://zhzy223.github.io/sukka-ruleset-mrs/)与 [`manifest.json`](https://zhzy223.github.io/sukka-ruleset-mrs/manifest.json)。

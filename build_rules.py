@@ -629,6 +629,16 @@ def verify_dir(out_dir: Path | str) -> dict:
         raise ValidationError(f"invalid manifest.json: {exc}") from exc
     if not isinstance(manifest, dict) or manifest.get("schema_version") != SCHEMA_VERSION:
         raise ValidationError("manifest.json: unsupported or missing schema_version")
+    if manifest.get("upstream_repo") != UPSTREAM_REPO:
+        raise ValidationError("manifest.json: incorrect upstream_repo")
+    if manifest.get("builder_sha256") != _sha256_hex(Path(__file__).resolve().read_bytes()):
+        raise ValidationError("manifest.json: verify using the matching builder revision")
+    commit = manifest.get("upstream_commit", "")
+    if commit is not None and (not isinstance(commit, str) or not re.fullmatch("[0-9a-f]{40}", commit)):
+        raise ValidationError("manifest.json: missing or invalid upstream_commit")
+    version = manifest.get("mihomo_version")
+    if not isinstance(version, str) or not version.strip():
+        raise ValidationError("manifest.json: missing or invalid mihomo_version")
     sha_map = manifest.get("sha256")
     files = manifest.get("files")
     if not isinstance(sha_map, dict) or not isinstance(files, dict):
