@@ -149,7 +149,7 @@ python3 build_rules.py verify --out-dir dist --source-dir _upstream --upstream-c
 - GitHub Actions 按 UTC 计划 `15 */4 * * *` 每 4 小时从 <https://github.com/SukkaLab/ruleset.skk.moe> 同步。
 - 使用固定版本的 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)，具体版本以构建时的工作流配置为准。转换程序先通过 SHA-256 校验，再编译全部 `.mrs` 文件。
 - 每份 `.mrs` 均须解码并核对域名或网段覆盖范围。合并相邻网段或冗余子域后，解码条数可能少于输入条数。
-- 构建程序检查每份规则的文件头、大小和语法。工作流先更新 `gh-pages` 分支，再部署 Pages。部署失败时，两者可能短暂不同步。下次同步会检查上次运行结果和线上清单，必要时重新部署。
+- 每次同步都重新构建并核验文件。工作流比较整个发布目录与 `gh-pages` 的 Git 树。内容有变化时，先更新分支再部署 Pages。分支内容相同时，逐份下载核对线上文件，全部一致才跳过部署。下载失败或摘要不符会触发重新部署。手动选择 `force_rebuild` 可强制部署。
 - 部署后逐一核对线上清单、全部活跃规则、首页、LICENSE 和 NOTICE 的 SHA-256。
 - 构建校验失败会阻止部署。上线校验失败会标记工作流失败，已部署的内容不会自动回滚。下次定时运行会重新构建，也可手动选择 `force_rebuild`。
 

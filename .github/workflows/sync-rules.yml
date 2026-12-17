@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       force_rebuild:
-        description: Force rebuild even when upstream and builder are unchanged
+        description: Force deployment even when the live site matches the rebuild
         required: false
         default: false
         type: boolean
@@ -25,13 +25,12 @@ concurrency:
 jobs:
   build-and-publish:
     permissions:
-      actions: read
       contents: write
       pages: read
     timeout-minutes: 25
     runs-on: ubuntu-latest
     outputs:
-      should_build: ${{ steps.check.outputs.should_build }}
+      deploy: ${{ steps.publish.outputs.deploy }}
       manifest_sha256: ${{ steps.build.outputs.manifest_sha256 }}
       metadata: ${{ steps.build.outputs.metadata }}
     steps:
@@ -63,36 +62,7 @@ jobs:
           echo "Upstream commit: $UPSTREAM_COMMIT"
           echo "Builder SHA-256: $BUILDER_SHA"
 
-      - name: Check whether rebuild is needed
-        id: check
-        env:
-          FORCE_REBUILD: ${{ inputs.force_rebuild || 'false' }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          should_build=true
-          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
-            git fetch origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages
-            if [ "$FORCE_REBUILD" != "true" ] && [ "${{ github.event_name }}" != "push" ]; then
-              if git cat-file -e refs/remotes/origin/gh-pages:manifest.json 2>/dev/null; then
-                remote_commit=$(git show refs/remotes/origin/gh-pages:manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("upstream_commit") or "")')
-                remote_builder=$(git show refs/remotes/origin/gh-pages:manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin).get("builder_sha256") or "")')
-                if [ "$remote_commit" = "$UPSTREAM_COMMIT" ] && [ "$remote_builder" = "$BUILDER_SHA" ]; then
-                  previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/sync-rules.yml/runs?branch=main&status=completed&per_page=1" --jq '.workflow_runs[0] | [.head_sha,.conclusion] | join(" ")' || true)
-                  remote_sha=$(git show refs/remotes/origin/gh-pages:manifest.json | sha256sum | cut -d' ' -f1)
-                  live_sha=$(curl -fsS --max-time 30 "https://zhzy223.github.io/sukka-ruleset-mrs/manifest.json" | sha256sum | cut -d' ' -f1 || true)
-                  if [ "$previous" = "$GITHUB_SHA success" ] && [ "$remote_sha" = "$live_sha" ]; then
-                    should_build=false
-                  fi
-                fi
-              fi
-            fi
-          fi
-          echo "should_build=$should_build" >> "$GITHUB_OUTPUT"
-          echo "should_build=$should_build"
-
       - name: Download pinned mihomo
-        if: steps.check.outputs.should_build == 'true'
         run: |
           set -euo pipefail
           rm -rf _mihomo
@@ -106,7 +76,6 @@ jobs:
           _mihomo/mihomo -v
 
       - name: Run unit tests
-        if: steps.check.outputs.should_build == 'true'
         env:
           UPSTREAM_DIR: _upstream
           MIHOMO: ./_mihomo/mihomo
@@ -114,7 +83,6 @@ jobs:
 
       - name: Build and verify rule sets
         id: build
-        if: steps.check.outputs.should_build == 'true'
         run: |
           set -euo pipefail
           rm -rf dist
@@ -128,7 +96,6 @@ jobs:
           echo "metadata=$(cd dist && python3 -c 'import hashlib,json,pathlib; print(json.dumps({p: hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() for p in ("LICENSE","NOTICE","index.html")}))')" >> "$GITHUB_OUTPUT"
 
       - name: Summarize changes to the published inventory
-        if: steps.check.outputs.should_build == 'true'
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -145,43 +112,33 @@ jobs:
           PY
           fi
 
-      - name: Publish gh-pages branch
-        if: steps.check.outputs.should_build == 'true'
+      - name: Compare snapshot and live site
+        id: publish
+        env:
+          FORCE_REBUILD: ${{ inputs.force_rebuild || 'false' }}
         run: |
           set -euo pipefail
-          LOCAL_MANIFEST_SHA=$(sha256sum dist/manifest.json | awk '{print $1}')
-          REMOTE_MANIFEST_SHA=""
-          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
-            git fetch --force origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages
-            if git cat-file -e refs/remotes/origin/gh-pages:manifest.json 2>/dev/null; then
-              REMOTE_MANIFEST_SHA=$(git show refs/remotes/origin/gh-pages:manifest.json | sha256sum | awk '{print $1}')
+          tree=$(export GIT_INDEX_FILE="$RUNNER_TEMP/site.index"; git read-tree --empty && git add -f dist && git write-tree --prefix=dist/)
+          if git rev-parse --verify origin/gh-pages^{tree} >/dev/null 2>&1 && [ "$tree" = "$(git rev-parse origin/gh-pages^{tree})" ]; then
+            if [ "$FORCE_REBUILD" != true ] && python3 check_site.py https://zhzy223.github.io/sukka-ruleset-mrs dist; then
+              echo "deploy=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "deploy=true" >> "$GITHUB_OUTPUT"
             fi
-          fi
-          if [ "$LOCAL_MANIFEST_SHA" = "$REMOTE_MANIFEST_SHA" ] && git diff --quiet refs/remotes/origin/gh-pages HEAD -- LICENSE NOTICE; then
-            echo "gh-pages already publishes manifest sha256 $LOCAL_MANIFEST_SHA; skipping publish"
             exit 0
           fi
-          cleanup() {
-            git worktree remove --force _gh_pages >/dev/null 2>&1 || rm -rf _gh_pages
-          }
-          trap cleanup EXIT
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          rm -rf _gh_pages
-          git worktree add --force --detach _gh_pages HEAD
-          git -C _gh_pages checkout --orphan gh-pages-snapshot
-          find _gh_pages -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-          cp -a dist/. _gh_pages/
-          git -C _gh_pages add -A
-          git -C _gh_pages commit -m "Deploy ruleset ${UPSTREAM_COMMIT}"
-          git -C _gh_pages push --force origin HEAD:gh-pages
+          snapshot=$(git commit-tree "$tree" -m "Deploy ruleset ${UPSTREAM_COMMIT}")
+          git push --force-with-lease origin "$snapshot:refs/heads/gh-pages"
 
       - name: Configure GitHub Pages
-        if: steps.check.outputs.should_build == 'true'
+        if: steps.publish.outputs.deploy == 'true'
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
 
       - name: Upload Pages artifact
-        if: steps.check.outputs.should_build == 'true'
+        if: steps.publish.outputs.deploy == 'true'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: dist
@@ -193,7 +150,7 @@ jobs:
       actions: read
     timeout-minutes: 20
     needs: build-and-publish
-    if: needs.build-and-publish.outputs.should_build == 'true'
+    if: needs.build-and-publish.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

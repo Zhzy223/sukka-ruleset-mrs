@@ -214,98 +214,133 @@ def validate_cidr(value: str, *, version: int, label: str) -> None:
         raise ValidationError(f"{label}: zero prefix length is not allowed: {value!r}")
 
 
+_DOMAIN_RULE_TYPES = frozenset(
+    {"DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-WILDCARD"}
+)
+_NETWORK_RULE_TYPES = frozenset({"IP-CIDR", "IP-CIDR6", "IP-ASN", "GEOIP"})
+_TRANSPORT_RULE_TYPES = frozenset(
+    {"DST-PORT", "SRC-PORT", "DEST-PORT", "SRC-IP", "PROTOCOL"}
+)
+_PAYLOAD_RULE_TYPES = frozenset({"USER-AGENT", "URL-REGEX", "PROCESS-NAME"})
+_LOGIC_RULE_TYPES = frozenset({"AND", "OR", "NOT"})
+
+
+def _validate_no_resolve_flag(
+    rule_type: str, parts: list[str], label: str, *, require_value: bool = False
+) -> None:
+    if len(parts) not in (2, 3) or (require_value and not parts[1]):
+        raise ValidationError(f"{label}: malformed {rule_type} rule")
+    if len(parts) == 3 and parts[2] != "no-resolve":
+        raise ValidationError(f"{label}: unsupported {rule_type} flag {parts[2]!r}")
+
+
+def _validate_domain_rule(rule_type: str, parts: list[str], label: str) -> None:
+    if len(parts) != 2 or not parts[1]:
+        raise ValidationError(f"{label}: malformed {rule_type} rule")
+    if rule_type != "DOMAIN-KEYWORD":
+        validate_domain(
+            parts[1], label=label, allow_wildcard=rule_type == "DOMAIN-WILDCARD"
+        )
+
+
+def _validate_network_rule(rule_type: str, parts: list[str], label: str) -> None:
+    _validate_no_resolve_flag(
+        rule_type, parts, label, require_value=rule_type == "GEOIP"
+    )
+    if rule_type in ("IP-CIDR", "IP-CIDR6"):
+        version = 4 if rule_type == "IP-CIDR" else 6
+        validate_cidr(parts[1], version=version, label=label)
+    elif rule_type == "IP-ASN" and not ASN_RE.fullmatch(parts[1]):
+        raise ValidationError(f"{label}: malformed IP-ASN value {parts[1]!r}")
+
+
+def _validate_port_rule(rule_type: str, parts: list[str], label: str) -> None:
+    if len(parts) != 2 or not PORT_RE.fullmatch(parts[1]):
+        raise ValidationError(f"{label}: malformed {rule_type} rule")
+    ports = [int(port) for port in parts[1].split("-")]
+    if not 1 <= ports[0] <= ports[-1] <= 65535:
+        raise ValidationError(f"{label}: invalid port range")
+
+
+def _validate_src_ip_rule(parts: list[str], label: str) -> None:
+    if len(parts) != 2:
+        raise ValidationError(f"{label}: invalid source")
+    try:
+        ipaddress.ip_network(parts[1], strict=False)
+    except ValueError as exc:
+        raise ValidationError(f"{label}: invalid source") from exc
+
+
+def _validate_transport_rule(rule_type: str, parts: list[str], label: str) -> None:
+    if rule_type == "SRC-IP":
+        _validate_src_ip_rule(parts, label)
+    elif rule_type == "PROTOCOL":
+        if len(parts) != 2 or not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", parts[1]):
+            raise ValidationError(f"{label}: invalid protocol")
+    else:
+        _validate_port_rule(rule_type, parts, label)
+
+
+def _validate_payload_rule(
+    rule_type: str, row: str, parts: list[str], label: str
+) -> None:
+    if len(parts) < 2 or not row.partition(",")[2]:
+        raise ValidationError(f"{label}: malformed {rule_type} rule")
+
+
+def _validate_logic_rule(
+    spec: RuleFileSpec,
+    rule_type: str,
+    row: str,
+    upstream_path: str,
+    label: str,
+) -> None:
+    expression = row.partition(",")[2].strip()
+    if not re.fullmatch(r"\(\s*\([^()]+\)(?:\s*,\s*\([^()]+\))*\s*\)", expression):
+        raise ValidationError(f"{label}: malformed {rule_type} rule")
+    children = re.findall(r"\(([^()]+)\)", expression)
+    if (len(children) == 1) != (rule_type == "NOT"):
+        raise ValidationError(f"{label}: invalid operand count")
+    for child in children:
+        _validate_rule_row(spec, child.strip(), upstream_path)
+
+
+def _validate_typed_rule_row(
+    spec: RuleFileSpec, row: str, upstream_path: str, label: str
+) -> None:
+    allowed_types = (
+        CLASH_RULE_TYPES if spec.validation_kind == "clash-rules" else SR_RULE_TYPES
+    )
+    parts = row.split(",")
+    rule_type = parts[0]
+    if rule_type not in allowed_types:
+        raise ValidationError(f"{label}: disallowed or unknown rule type {rule_type!r}")
+    if rule_type in _DOMAIN_RULE_TYPES:
+        _validate_domain_rule(rule_type, parts, label)
+    elif rule_type in _NETWORK_RULE_TYPES:
+        _validate_network_rule(rule_type, parts, label)
+    elif rule_type in _TRANSPORT_RULE_TYPES:
+        _validate_transport_rule(rule_type, parts, label)
+    elif rule_type in _PAYLOAD_RULE_TYPES:
+        _validate_payload_rule(rule_type, row, parts, label)
+    elif rule_type in _LOGIC_RULE_TYPES:
+        _validate_logic_rule(spec, rule_type, row, upstream_path, label)
+    else:
+        raise ValidationError(f"{label}: disallowed or unknown rule type {rule_type!r}")
+
+
 def _validate_rule_row(spec: RuleFileSpec, row: str, upstream_path: str) -> None:
     label = f"{upstream_path}: {row!r}"
     kind = spec.validation_kind
-    if kind == "clash-domain":
-        core = row[2:] if row.startswith("+.") else row
-        validate_domain(core, label=label)
-        return
-    if kind == "list-domainset":
-        core = row[1:] if row.startswith(".") else row
-        validate_domain(core, label=label)
+    if kind in ("clash-domain", "list-domainset"):
+        prefix = "+." if kind == "clash-domain" else "."
+        validate_domain(row.removeprefix(prefix), label=label)
         return
     if kind in ("clash-ipv4-cidr", "clash-ipv6-cidr"):
         version = 4 if kind == "clash-ipv4-cidr" else 6
         validate_cidr(row, version=version, label=label)
         return
-
-    allowed_types = CLASH_RULE_TYPES if kind == "clash-rules" else SR_RULE_TYPES
-    parts = row.split(",")
-    rule_type = parts[0]
-    if rule_type not in allowed_types:
-        raise ValidationError(f"{label}: disallowed or unknown rule type {rule_type!r}")
-
-    if rule_type in ("DOMAIN", "DOMAIN-SUFFIX"):
-        if len(parts) != 2 or not parts[1]:
-            raise ValidationError(f"{label}: malformed {rule_type} rule")
-        validate_domain(parts[1], label=label)
-        return
-    if rule_type == "DOMAIN-KEYWORD":
-        if len(parts) != 2 or not parts[1]:
-            raise ValidationError(f"{label}: malformed DOMAIN-KEYWORD rule")
-        return
-    if rule_type == "DOMAIN-WILDCARD":
-        if len(parts) != 2 or not parts[1]:
-            raise ValidationError(f"{label}: malformed DOMAIN-WILDCARD rule")
-        validate_domain(parts[1], label=label, allow_wildcard=True)
-        return
-    if rule_type in ("IP-CIDR", "IP-CIDR6"):
-        if len(parts) not in (2, 3):
-            raise ValidationError(f"{label}: malformed {rule_type} rule")
-        if len(parts) == 3 and parts[2] != "no-resolve":
-            raise ValidationError(f"{label}: unsupported {rule_type} flag {parts[2]!r}")
-        version = 4 if rule_type == "IP-CIDR" else 6
-        validate_cidr(parts[1], version=version, label=label)
-        return
-    if rule_type == "IP-ASN":
-        if len(parts) not in (2, 3):
-            raise ValidationError(f"{label}: malformed IP-ASN rule")
-        if len(parts) == 3 and parts[2] != "no-resolve":
-            raise ValidationError(f"{label}: unsupported IP-ASN flag {parts[2]!r}")
-        if not ASN_RE.fullmatch(parts[1]):
-            raise ValidationError(f"{label}: malformed IP-ASN value {parts[1]!r}")
-        return
-    if rule_type in ("DST-PORT", "SRC-PORT", "DEST-PORT"):
-        if len(parts) != 2 or not PORT_RE.fullmatch(parts[1]):
-            raise ValidationError(f"{label}: malformed {rule_type} rule")
-        ports = [int(port) for port in parts[1].split("-")]
-        if not 1 <= ports[0] <= ports[-1] <= 65535:
-            raise ValidationError(f"{label}: invalid port range")
-        return
-    if rule_type == "SRC-IP":
-        if len(parts) != 2:
-            raise ValidationError(f"{label}: invalid source")
-        try:
-            ipaddress.ip_network(parts[1], strict=False)
-        except ValueError as exc:
-            raise ValidationError(f"{label}: invalid source") from exc
-        return
-    if rule_type == "PROTOCOL":
-        if len(parts) != 2 or not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", parts[1]):
-            raise ValidationError(f"{label}: invalid protocol")
-        return
-    if rule_type == "GEOIP":
-        if len(parts) not in (2, 3) or not parts[1]:
-            raise ValidationError(f"{label}: malformed GEOIP rule")
-        if len(parts) == 3 and parts[2] != "no-resolve":
-            raise ValidationError(f"{label}: unsupported GEOIP flag {parts[2]!r}")
-        return
-    if rule_type in ("USER-AGENT", "URL-REGEX", "PROCESS-NAME"):
-        if len(parts) < 2 or not row.partition(",")[2]:
-            raise ValidationError(f"{label}: malformed {rule_type} rule")
-        return
-    if rule_type in ("AND", "OR", "NOT"):
-        expression = row.partition(",")[2].strip()
-        if not re.fullmatch(r"\(\s*\([^()]+\)(?:\s*,\s*\([^()]+\))*\s*\)", expression):
-            raise ValidationError(f"{label}: malformed {rule_type} rule")
-        children = re.findall(r"\(([^()]+)\)", expression)
-        if (len(children) == 1) != (rule_type == "NOT"):
-            raise ValidationError(f"{label}: invalid operand count")
-        for child in children:
-            _validate_rule_row(spec, child.strip(), upstream_path)
-        return
-    raise ValidationError(f"{label}: disallowed or unknown rule type {rule_type!r}")
+    _validate_typed_rule_row(spec, row, upstream_path, label)
 
 
 def validate_rows(spec: RuleFileSpec, rows: tuple[str, ...] | list[str]) -> None:
@@ -907,21 +942,26 @@ def _verify_against_source(
                 _verify_mrs_decoded(spec, rows, mihomo, work, file_path)
 
 
-def _verify_dir_impl(
-    out_dir: Path | str,
-    *,
-    source_dir: Path | str | None = None,
-    upstream_commit: str | None = None,
-    mihomo: str | None = None,
-    preloaded_source: tuple[
-        bool,
-        dict[str, bytes],
-        dict[str, ParsedRuleFile],
-        list[str],
-    ]
-    | None = None,
-) -> dict:
-    out = Path(out_dir)
+_EXPECTED_META_KEYS = frozenset(
+    {
+        "bytes",
+        "rule_count",
+        "license",
+        "upstream_path",
+        "behavior",
+        "format",
+        "sha256",
+    }
+)
+
+
+def _is_commit_sha(value: object) -> bool:
+    """Return whether value is a lowercase 40-char git commit SHA."""
+    return isinstance(value, str) and bool(re.fullmatch(r"[0-9a-f]{40}", value))
+
+
+def _load_manifest(out: Path) -> dict:
+    """Load and validate the top-level manifest.json in out."""
     if not out.is_dir():
         raise ValidationError(f"output directory not found: {out}")
     manifest_path = out / "manifest.json"
@@ -933,27 +973,37 @@ def _verify_dir_impl(
         raise ValidationError(f"invalid manifest.json: {exc}") from exc
     if not isinstance(manifest, dict) or manifest.get("schema_version") != SCHEMA_VERSION:
         raise ValidationError("manifest.json: unsupported or missing schema_version")
+    return manifest
+
+
+def _validate_manifest_provenance(
+    manifest: dict,
+    upstream_commit: str | None,
+) -> str | None:
+    """Validate repo, builder, commit, and mihomo version fields; return target commit."""
     if manifest.get("upstream_repo") != UPSTREAM_REPO:
         raise ValidationError("manifest.json: incorrect upstream_repo")
     if manifest.get("builder_sha256") != _sha256_hex(Path(__file__).resolve().read_bytes()):
         raise ValidationError("manifest.json: verify using the matching builder revision")
     commit = manifest.get("upstream_commit", "")
-    if commit is not None and (not isinstance(commit, str) or not re.fullmatch("[0-9a-f]{40}", commit)):
+    if commit is not None and not _is_commit_sha(commit):
         raise ValidationError("manifest.json: missing or invalid upstream_commit")
-    if upstream_commit == "":
-        upstream_commit = None
-    if upstream_commit is not None:
-        if not isinstance(upstream_commit, str) or not re.fullmatch(
-            r"[0-9a-f]{40}", upstream_commit
-        ):
-            raise ValidationError(f"invalid upstream_commit {upstream_commit!r}")
-        if commit != upstream_commit:
+    normalized_commit = None if upstream_commit == "" else upstream_commit
+    if normalized_commit is not None:
+        if not _is_commit_sha(normalized_commit):
+            raise ValidationError(f"invalid upstream_commit {normalized_commit!r}")
+        if commit != normalized_commit:
             raise ValidationError(
-                f"manifest.json: upstream_commit mismatch (expected {upstream_commit!r}, got {commit!r})"
+                f"manifest.json: upstream_commit mismatch (expected {normalized_commit!r}, got {commit!r})"
             )
     version = manifest.get("mihomo_version")
     if not isinstance(version, str) or not version.strip():
         raise ValidationError("manifest.json: missing or invalid mihomo_version")
+    return normalized_commit if normalized_commit is not None else commit
+
+
+def _validate_manifest_tables(manifest: dict) -> tuple[dict[str, str], dict[str, dict]]:
+    """Validate skipped_deprecated, sha256, and files tables in manifest."""
     skipped_deprecated = manifest.get("skipped_deprecated")
     if not isinstance(skipped_deprecated, list) or not all(
         isinstance(item, str) for item in skipped_deprecated
@@ -965,20 +1015,38 @@ def _verify_dir_impl(
         raise ValidationError("manifest.json: missing sha256 or files table")
     if set(sha_map) != set(files):
         raise ValidationError("manifest.json: sha256 and files keys do not match")
-    expected_paths = set(files)
-    if not expected_paths:
+    if not files:
         raise ValidationError("manifest.json: no files listed")
+    return sha_map, files
 
-    source_tuple = preloaded_source
-    if source_tuple is None and source_dir is not None:
-        target_commit = upstream_commit if upstream_commit is not None else commit
-        is_git, _, raw_files, parsed_files, src_skipped, _ = _load_and_validate_source(
-            Path(source_dir), upstream_commit=target_commit
-        )
-        source_tuple = (is_git, raw_files, parsed_files, src_skipped)
 
-    enforce_minimums = True if source_tuple is None else (not source_tuple[0])
+def _resolve_source_tuple(
+    source_dir: Path | str | None,
+    target_commit: str | None,
+    preloaded_source: tuple[
+        bool,
+        dict[str, bytes],
+        dict[str, ParsedRuleFile],
+        list[str],
+    ]
+    | None,
+) -> tuple[bool, dict[str, bytes], dict[str, ParsedRuleFile], list[str]] | None:
+    """Return preloaded source data or load and validate source_dir if provided."""
+    if preloaded_source is not None or source_dir is None:
+        return preloaded_source
+    is_git, _, raw_files, parsed_files, src_skipped, _ = _load_and_validate_source(
+        Path(source_dir), upstream_commit=target_commit
+    )
+    return (is_git, raw_files, parsed_files, src_skipped)
 
+
+def _verify_manifest_counts(
+    manifest: dict,
+    expected_paths: set[str],
+    *,
+    enforce_minimums: bool,
+) -> None:
+    """Validate manifest counts against listed files and minimum thresholds."""
     mrs_count = sum(1 for path in expected_paths if path.endswith(".mrs"))
     txt_count = sum(
         1 for path in expected_paths if path.startswith("mihomo/") and path.endswith(".txt")
@@ -998,48 +1066,64 @@ def _verify_dir_impl(
     if enforce_minimums:
         _validate_count_minimums(mrs_count, txt_count, conf_count)
 
-    expected_meta_keys = {
-        "bytes",
-        "rule_count",
-        "license",
-        "upstream_path",
-        "behavior",
-        "format",
-        "sha256",
-    }
-    for path in sorted(expected_paths):
-        pure_path = PurePosixPath(path)
-        if pure_path.is_absolute() or ".." in pure_path.parts or not path.startswith(
-            ("mihomo/", "sr/")
-        ):
-            raise ValidationError(f"manifest.json: invalid published path {path!r}")
-        meta = files[path]
-        if not isinstance(meta, dict) or set(meta) != expected_meta_keys:
-            raise ValidationError(f"manifest.json: malformed metadata for {path}")
-        if meta["sha256"] != sha_map[path]:
-            raise ValidationError(f"manifest.json: conflicting sha256 for {path}")
-        spec = spec_for_upstream_path(meta["upstream_path"])
-        if (spec.output_path != path or spec.behavior != meta["behavior"]
-                or spec.format != meta["format"] or type(meta["rule_count"]) is not int
-                or meta["rule_count"] <= 0):
-            raise ValidationError(f"manifest.json: inconsistent metadata for {path}")
-        if meta["license"] not in ("AGPL-3.0", "CC BY-SA 2.0"):
-            raise ValidationError(f"manifest.json: invalid license for {path}")
-        file_path = out / path
-        if not file_path.is_file():
-            raise ValidationError(f"missing output file: {path}")
-        data = file_path.read_bytes()
-        if spec.format == "mrs" and not data.startswith(b"\x28\xb5\x2f\xfd"):
-            raise ValidationError(f"{path}: invalid mrs zstd magic")
-        actual_sha = _sha256_hex(data)
-        if len(data) != meta["bytes"]:
-            raise ValidationError(
-                f"{path}: byte size mismatch (manifest {meta['bytes']}, actual {len(data)})"
-            )
-        if actual_sha != meta["sha256"]:
-            raise ValidationError(
-                f"{path}: sha256 mismatch (manifest {meta['sha256']}, actual {actual_sha})"
-            )
+
+def _verify_file_metadata(path: str, meta: object, expected_sha: str) -> RuleFileSpec:
+    """Validate a single file entry in manifest.json and return its RuleFileSpec."""
+    pure_path = PurePosixPath(path)
+    if (
+        pure_path.is_absolute()
+        or ".." in pure_path.parts
+        or not path.startswith(("mihomo/", "sr/"))
+    ):
+        raise ValidationError(f"manifest.json: invalid published path {path!r}")
+    if not isinstance(meta, dict) or set(meta) != _EXPECTED_META_KEYS:
+        raise ValidationError(f"manifest.json: malformed metadata for {path}")
+    if meta["sha256"] != expected_sha:
+        raise ValidationError(f"manifest.json: conflicting sha256 for {path}")
+    spec = spec_for_upstream_path(meta["upstream_path"])
+    if (
+        spec.output_path != path
+        or spec.behavior != meta["behavior"]
+        or spec.format != meta["format"]
+        or type(meta["rule_count"]) is not int
+        or meta["rule_count"] <= 0
+    ):
+        raise ValidationError(f"manifest.json: inconsistent metadata for {path}")
+    if meta["license"] not in ("AGPL-3.0", "CC BY-SA 2.0"):
+        raise ValidationError(f"manifest.json: invalid license for {path}")
+    return spec
+
+
+def _verify_file_contents(
+    out: Path,
+    path: str,
+    spec: RuleFileSpec,
+    meta: dict,
+) -> None:
+    """Validate existence, magic bytes, byte length, and sha256 of a published file."""
+    file_path = out / path
+    if not file_path.is_file():
+        raise ValidationError(f"missing output file: {path}")
+    data = file_path.read_bytes()
+    if spec.format == "mrs" and not data.startswith(b"\x28\xb5\x2f\xfd"):
+        raise ValidationError(f"{path}: invalid mrs zstd magic")
+    if len(data) != meta["bytes"]:
+        raise ValidationError(
+            f"{path}: byte size mismatch (manifest {meta['bytes']}, actual {len(data)})"
+        )
+    actual_sha = _sha256_hex(data)
+    if actual_sha != meta["sha256"]:
+        raise ValidationError(
+            f"{path}: sha256 mismatch (manifest {meta['sha256']}, actual {actual_sha})"
+        )
+
+
+def _verify_output_layout(
+    out: Path,
+    manifest: dict,
+    expected_paths: set[str],
+) -> None:
+    """Validate required root files and ensure no unexpected files exist in out."""
     for required in ("index.html", ".nojekyll"):
         if not (out / required).is_file():
             raise ValidationError(f"missing required file: {required}")
@@ -1052,6 +1136,37 @@ def _verify_dir_impl(
     extra = sorted(found - allowed)
     if extra:
         raise ValidationError(f"unexpected extra files in output: {', '.join(extra)}")
+
+
+def _verify_dir_impl(
+    out_dir: Path | str,
+    *,
+    source_dir: Path | str | None = None,
+    upstream_commit: str | None = None,
+    mihomo: str | None = None,
+    preloaded_source: tuple[
+        bool,
+        dict[str, bytes],
+        dict[str, ParsedRuleFile],
+        list[str],
+    ]
+    | None = None,
+) -> dict:
+    out = Path(out_dir)
+    manifest = _load_manifest(out)
+    target_commit = _validate_manifest_provenance(manifest, upstream_commit)
+    sha_map, files = _validate_manifest_tables(manifest)
+    expected_paths = set(files)
+
+    source_tuple = _resolve_source_tuple(source_dir, target_commit, preloaded_source)
+    enforce_minimums = True if source_tuple is None else (not source_tuple[0])
+    _verify_manifest_counts(manifest, expected_paths, enforce_minimums=enforce_minimums)
+
+    for path in sorted(expected_paths):
+        spec = _verify_file_metadata(path, files[path], sha_map[path])
+        _verify_file_contents(out, path, spec, files[path])
+
+    _verify_output_layout(out, manifest, expected_paths)
 
     if source_tuple is not None:
         _, raw_files, parsed_files, src_skipped = source_tuple
