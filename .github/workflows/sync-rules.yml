@@ -122,10 +122,28 @@ jobs:
           cp LICENSE NOTICE dist/
           cmp LICENSE dist/LICENSE
           cmp NOTICE dist/NOTICE
-          python3 build_rules.py verify --out-dir dist
+          python3 build_rules.py verify --out-dir dist --source-dir _upstream --upstream-commit "$UPSTREAM_COMMIT" --mihomo ./_mihomo/mihomo
           MANIFEST_SHA=$(sha256sum dist/manifest.json | awk '{print $1}')
           echo "manifest_sha256=$MANIFEST_SHA" >> "$GITHUB_OUTPUT"
           echo "metadata=$(cd dist && python3 -c 'import hashlib,json,pathlib; print(json.dumps({p: hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() for p in ("LICENSE","NOTICE","index.html")}))')" >> "$GITHUB_OUTPUT"
+
+      - name: Summarize changes to the published inventory
+        if: steps.check.outputs.should_build == 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if git cat-file -e origin/gh-pages:manifest.json 2>/dev/null; then
+            git show origin/gh-pages:manifest.json > previous.json
+            python3 - <<'PY'
+          import json
+          from pathlib import Path
+          old, new = [json.loads(Path(path).read_text()) for path in ("previous.json", "dist/manifest.json")]
+          for field in ("files", "skipped_deprecated"):
+              before, after = set(old[field]), set(new[field])
+              for action, paths in (("added", after-before), ("removed", before-after)):
+                  print(field, action, len(paths), json.dumps(sorted(paths)))
+          PY
+          fi
 
       - name: Publish gh-pages branch
         if: steps.check.outputs.should_build == 'true'

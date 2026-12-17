@@ -3,6 +3,7 @@ import hashlib
 import html
 import ipaddress
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -125,6 +126,8 @@ def spec_for_upstream_path(upstream_path: str) -> RuleFileSpec:
     stem = filename.removesuffix(extension)
     if not stem:
         raise ValidationError(f"{upstream_path}: empty rule set name")
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*",stem):
+        raise ValidationError(f"{upstream_path}: unsafe rule set name")
     if side == "Clash":
         if layer == "domainset":
             return RuleFileSpec(
@@ -429,6 +432,200 @@ def _validate_count_minimums(mrs_count: int, txt_count: int, sr_count: int) -> N
             raise ValidationError(f"{label} count {count} is below minimum {minimum}")
 
 
+def _is_git_repo(root: Path) -> bool:
+    return (root / ".git").exists()
+
+
+def _run_git(root: Path, args: list[str], *, timeout: int = 30) -> bytes:
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ValidationError(
+            f"git command timed out after {timeout}s: {' '.join(args)}"
+        ) from exc
+    except OSError as exc:
+        raise ValidationError(f"failed to execute git: {exc}") from exc
+    if proc.returncode != 0:
+        stderr = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise ValidationError(f"git command failed ({' '.join(args)}): {stderr}")
+    return proc.stdout
+
+
+def _resolve_git_commit(root: Path, upstream_commit: str | None) -> str:
+    toplevel_raw = (
+        _run_git(root, ["rev-parse", "--show-toplevel"])
+        .decode("utf-8", errors="replace")
+        .strip()
+    )
+    if Path(toplevel_raw).resolve() != root.resolve():
+        raise ValidationError(f"{root}: git repository root mismatch ({toplevel_raw})")
+    if upstream_commit is not None:
+        if not isinstance(upstream_commit, str) or not re.fullmatch(
+            r"[0-9a-f]{40}", upstream_commit
+        ):
+            raise ValidationError(f"invalid upstream_commit {upstream_commit!r}")
+        ref = upstream_commit
+    else:
+        ref = "HEAD"
+    resolved = (
+        _run_git(
+            root,
+            ["rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+        )
+        .decode("utf-8", errors="replace")
+        .strip()
+    )
+    if not re.fullmatch(r"[0-9a-f]{40}", resolved):
+        raise ValidationError(f"{root}: resolved invalid commit {resolved!r}")
+    if upstream_commit is not None and resolved != upstream_commit:
+        raise ValidationError(
+            f"{root}: commit {upstream_commit} resolved to {resolved}"
+        )
+    return resolved
+
+
+def _git_blob_sha(data: bytes, *, hex_len: int) -> str:
+    header = f"blob {len(data)}\0".encode("ascii")
+    if hex_len == 40:
+        return hashlib.sha1(header + data).hexdigest()
+    if hex_len == 64:
+        return hashlib.sha256(header + data).hexdigest()
+    raise ValidationError(f"unsupported git object hash length: {hex_len}")
+
+
+def _collect_side_files(root: Path) -> set[str]:
+    disk_paths: set[str] = set()
+    for side in SIDES:
+        side_dir = root / side
+        if side_dir.is_symlink():
+            raise ValidationError(f"{side}: symlink is not allowed in git upstream")
+        if not side_dir.exists():
+            continue
+        if not side_dir.is_dir():
+            raise ValidationError(f"{side}: expected directory in git upstream")
+        for dirpath, dirnames, _ in os.walk(side_dir, followlinks=False):
+            current = Path(dirpath)
+            for dirname in dirnames:
+                entry = current / dirname
+                if entry.is_symlink():
+                    rel = entry.relative_to(root).as_posix()
+                    raise ValidationError(
+                        f"{rel}: symlink is not allowed in git upstream"
+                    )
+            for entry in current.iterdir():
+                if entry.is_dir():
+                    continue
+                rel = entry.relative_to(root).as_posix()
+                if entry.is_symlink():
+                    raise ValidationError(
+                        f"{rel}: symlink is not allowed in git upstream"
+                    )
+                if not entry.is_file():
+                    raise ValidationError(
+                        f"{rel}: non-regular file is not allowed in git upstream"
+                    )
+                disk_paths.add(rel)
+    return disk_paths
+
+
+def _verify_git_working_copy(root: Path, upstream_commit: str | None) -> dict[str,bytes]:
+    resolved_commit = _resolve_git_commit(root, upstream_commit)
+    raw_tree = _run_git(
+        root,
+        ["ls-tree", "-r", "-z", resolved_commit, "--", *SIDES],
+    )
+    tree_entries: dict[str, str] = {}
+    for record in raw_tree.split(b"\x00"):
+        if not record:
+            continue
+        meta_bytes, path_bytes = record.split(b"\t", 1)
+        mode, obj_type, obj_sha = meta_bytes.decode("ascii").split(" ")
+        rel_path = path_bytes.decode("utf-8")
+        if obj_type != "blob" or mode not in ("100644", "100755"):
+            raise ValidationError(
+                f"{rel_path}: unsupported git tree entry {mode} {obj_type} in {resolved_commit}"
+            )
+        tree_entries[rel_path] = obj_sha
+
+    disk_paths = _collect_side_files(root)
+    tree_paths = set(tree_entries)
+    missing = sorted(tree_paths - disk_paths)
+    if missing:
+        preview = ", ".join(missing[:5])
+        raise ValidationError(
+            f"working copy is missing {len(missing)} file(s) from commit {resolved_commit}: {preview}"
+        )
+    extra = sorted(disk_paths - tree_paths)
+    if extra:
+        preview = ", ".join(extra[:5])
+        raise ValidationError(
+            f"working copy has {len(extra)} unexpected file(s) not in commit {resolved_commit}: {preview}"
+        )
+
+    snapshot = {}
+    for rel_path, expected_sha in sorted(tree_entries.items()):
+        data = (root / rel_path).read_bytes()
+        actual_sha = _git_blob_sha(data, hex_len=len(expected_sha))
+        if actual_sha != expected_sha:
+            raise ValidationError(
+                f"{rel_path}: working copy content differs from commit {resolved_commit}"
+            )
+        if rel_path.endswith((".txt",".conf")):
+            spec_for_upstream_path(rel_path)
+            snapshot[rel_path]=data
+    return snapshot
+
+
+def _load_and_validate_source(
+    source_dir: Path,
+    *,
+    upstream_commit: str | None,
+) -> tuple[
+    bool,
+    list[tuple[str, Path]],
+    dict[str, bytes],
+    dict[str, ParsedRuleFile],
+    list[str],
+    list[RuleFileSpec],
+]:
+    root = Path(source_dir)
+    if not root.is_dir():
+        raise ValidationError(f"source directory not found: {root}")
+    is_git = _is_git_repo(root)
+    if is_git:
+        snapshot = _verify_git_working_copy(root, upstream_commit)
+    elif upstream_commit is not None and (
+        not isinstance(upstream_commit, str)
+        or not re.fullmatch(r"[0-9a-f]{40}", upstream_commit)
+    ):
+        raise ValidationError(f"invalid upstream_commit {upstream_commit!r}")
+
+    source_files = ([(name,root/name) for name in snapshot] if is_git
+                    else discover_upstream_files(root))
+    raw_files: dict[str, bytes] = {}
+    parsed_files: dict[str, ParsedRuleFile] = {}
+    skipped_deprecated: list[str] = []
+    active_specs: list[RuleFileSpec] = []
+    for upstream_path, path in source_files:
+        raw = snapshot[upstream_path] if is_git else path.read_bytes()
+        parsed = parse_and_validate_file(raw, upstream_path=upstream_path)
+        raw_files[upstream_path] = raw
+        parsed_files[upstream_path] = parsed
+        if parsed.deprecated:
+            skipped_deprecated.append(upstream_path)
+        else:
+            active_specs.append(parsed.spec)
+    if not active_specs:
+        raise ValidationError(f"no active rule files found in {root}")
+    if not is_git:
+        validate_minimum_counts(active_specs)
+    return is_git, source_files, raw_files, parsed_files, skipped_deprecated, active_specs
+
+
 def validate_minimum_counts(specs: list[RuleFileSpec]) -> None:
     mrs_count = sum(1 for spec in specs if spec.format == "mrs")
     txt_count = sum(1 for spec in specs if spec.format == "text")
@@ -474,23 +671,14 @@ def _coverage(behavior: str, rows) -> set[str]:
     return result
 
 
-def _compile_mrs(
+def _verify_mrs_decoded(
     spec: RuleFileSpec,
-    raw_bytes: bytes,
     expected_rows: tuple[str, ...],
     mihomo: str,
     work: Path,
     mrs_path: Path,
 ) -> None:
     stem = spec.upstream_path.replace("/", "_").replace(".", "_")
-    src_path = work / f"{stem}.txt"
-    src_path.write_bytes(raw_bytes)
-    mrs_path.parent.mkdir(parents=True, exist_ok=True)
-    _run_mihomo(
-        [mihomo, "convert-ruleset", spec.behavior, "text", str(src_path), str(mrs_path)]
-    )
-    if not mrs_path.is_file() or mrs_path.stat().st_size == 0:
-        raise RuntimeError(f"mihomo produced no binary output for {spec.upstream_path}")
     decoded_path = work / f"{stem}.decoded.txt"
     _run_mihomo(
         [mihomo, "convert-ruleset", spec.behavior, "mrs", str(mrs_path), str(decoded_path)]
@@ -516,6 +704,26 @@ def _compile_mrs(
             f"{spec.upstream_path}: mihomo round-trip mismatch: "
             f"missing={missing} extra={extra}"
         )
+
+
+def _compile_mrs(
+    spec: RuleFileSpec,
+    raw_bytes: bytes,
+    expected_rows: tuple[str, ...],
+    mihomo: str,
+    work: Path,
+    mrs_path: Path,
+) -> None:
+    stem = spec.upstream_path.replace("/", "_").replace(".", "_")
+    src_path = work / f"{stem}.txt"
+    src_path.write_bytes(raw_bytes)
+    mrs_path.parent.mkdir(parents=True, exist_ok=True)
+    _run_mihomo(
+        [mihomo, "convert-ruleset", spec.behavior, "text", str(src_path), str(mrs_path)]
+    )
+    if not mrs_path.is_file() or mrs_path.stat().st_size == 0:
+        raise RuntimeError(f"mihomo produced no binary output for {spec.upstream_path}")
+    _verify_mrs_decoded(spec, expected_rows, mihomo, work, mrs_path)
 
 
 def _render_table(paths: list[str], files_meta: dict[str, dict]) -> str:
@@ -638,7 +846,81 @@ Manifest: <a href="manifest.json"><code>manifest.json</code></a></p>
 """
 
 
-def verify_dir(out_dir: Path | str) -> dict:
+def _verify_against_source(
+    out: Path,
+    manifest: dict,
+    files: dict[str, dict],
+    parsed_files: dict[str, ParsedRuleFile],
+    raw_files: dict[str, bytes],
+    skipped_deprecated: list[str],
+    *,
+    mihomo: str | None,
+) -> None:
+    if manifest.get("skipped_deprecated") != sorted(skipped_deprecated):
+        raise ValidationError(
+            "manifest.json: skipped_deprecated does not match upstream source"
+        )
+    expected_by_output = {
+        parsed.spec.output_path: parsed
+        for parsed in parsed_files.values()
+        if not parsed.deprecated
+    }
+    actual_paths = set(files)
+    expected_paths = set(expected_by_output)
+    missing = sorted(expected_paths - actual_paths)
+    if missing:
+        raise ValidationError(
+            f"output missing {len(missing)} file(s) required by upstream: {', '.join(missing[:5])}"
+        )
+    extra = sorted(actual_paths - expected_paths)
+    if extra:
+        raise ValidationError(
+            f"output has {len(extra)} unexpected file(s) not in upstream: {', '.join(extra[:5])}"
+        )
+
+    mrs_checks: list[tuple[RuleFileSpec, Path, tuple[str, ...]]] = []
+    for output_path, parsed in sorted(expected_by_output.items()):
+        meta = files[output_path]
+        spec = parsed.spec
+        if (
+            meta["upstream_path"] != spec.upstream_path
+            or meta["behavior"] != spec.behavior
+            or meta["format"] != spec.format
+            or meta["license"] != parsed.license
+            or meta["rule_count"] != parsed.rule_count
+        ):
+            raise ValidationError(
+                f"{output_path}: metadata does not match upstream {spec.upstream_path}"
+            )
+        file_path = out / output_path
+        if spec.format == "mrs":
+            mrs_checks.append((spec, file_path, parsed.rows))
+        elif file_path.read_bytes() != raw_files[spec.upstream_path]:
+            raise ValidationError(
+                f"{output_path}: content differs from upstream {spec.upstream_path}"
+            )
+
+    if mihomo is not None and mrs_checks:
+        with tempfile.TemporaryDirectory(prefix=".verify-mrs-", dir=str(out.parent)) as tmp:
+            work = Path(tmp)
+            for spec, file_path, rows in mrs_checks:
+                _verify_mrs_decoded(spec, rows, mihomo, work, file_path)
+
+
+def _verify_dir_impl(
+    out_dir: Path | str,
+    *,
+    source_dir: Path | str | None = None,
+    upstream_commit: str | None = None,
+    mihomo: str | None = None,
+    preloaded_source: tuple[
+        bool,
+        dict[str, bytes],
+        dict[str, ParsedRuleFile],
+        list[str],
+    ]
+    | None = None,
+) -> dict:
     out = Path(out_dir)
     if not out.is_dir():
         raise ValidationError(f"output directory not found: {out}")
@@ -658,9 +940,25 @@ def verify_dir(out_dir: Path | str) -> dict:
     commit = manifest.get("upstream_commit", "")
     if commit is not None and (not isinstance(commit, str) or not re.fullmatch("[0-9a-f]{40}", commit)):
         raise ValidationError("manifest.json: missing or invalid upstream_commit")
+    if upstream_commit == "":
+        upstream_commit = None
+    if upstream_commit is not None:
+        if not isinstance(upstream_commit, str) or not re.fullmatch(
+            r"[0-9a-f]{40}", upstream_commit
+        ):
+            raise ValidationError(f"invalid upstream_commit {upstream_commit!r}")
+        if commit != upstream_commit:
+            raise ValidationError(
+                f"manifest.json: upstream_commit mismatch (expected {upstream_commit!r}, got {commit!r})"
+            )
     version = manifest.get("mihomo_version")
     if not isinstance(version, str) or not version.strip():
         raise ValidationError("manifest.json: missing or invalid mihomo_version")
+    skipped_deprecated = manifest.get("skipped_deprecated")
+    if not isinstance(skipped_deprecated, list) or not all(
+        isinstance(item, str) for item in skipped_deprecated
+    ):
+        raise ValidationError("manifest.json: missing or invalid skipped_deprecated")
     sha_map = manifest.get("sha256")
     files = manifest.get("files")
     if not isinstance(sha_map, dict) or not isinstance(files, dict):
@@ -670,6 +968,16 @@ def verify_dir(out_dir: Path | str) -> dict:
     expected_paths = set(files)
     if not expected_paths:
         raise ValidationError("manifest.json: no files listed")
+
+    source_tuple = preloaded_source
+    if source_tuple is None and source_dir is not None:
+        target_commit = upstream_commit if upstream_commit is not None else commit
+        is_git, _, raw_files, parsed_files, src_skipped, _ = _load_and_validate_source(
+            Path(source_dir), upstream_commit=target_commit
+        )
+        source_tuple = (is_git, raw_files, parsed_files, src_skipped)
+
+    enforce_minimums = True if source_tuple is None else (not source_tuple[0])
 
     mrs_count = sum(1 for path in expected_paths if path.endswith(".mrs"))
     txt_count = sum(
@@ -687,7 +995,8 @@ def verify_dir(out_dir: Path | str) -> dict:
             f"manifest.json: counts mismatch (expected {expected_counts}, "
             f"got {manifest.get('counts')!r})"
         )
-    _validate_count_minimums(mrs_count, txt_count, conf_count)
+    if enforce_minimums:
+        _validate_count_minimums(mrs_count, txt_count, conf_count)
 
     expected_meta_keys = {
         "bytes",
@@ -720,6 +1029,8 @@ def verify_dir(out_dir: Path | str) -> dict:
         if not file_path.is_file():
             raise ValidationError(f"missing output file: {path}")
         data = file_path.read_bytes()
+        if spec.format == "mrs" and not data.startswith(b"\x28\xb5\x2f\xfd"):
+            raise ValidationError(f"{path}: invalid mrs zstd magic")
         actual_sha = _sha256_hex(data)
         if len(data) != meta["bytes"]:
             raise ValidationError(
@@ -741,11 +1052,44 @@ def verify_dir(out_dir: Path | str) -> dict:
     extra = sorted(found - allowed)
     if extra:
         raise ValidationError(f"unexpected extra files in output: {', '.join(extra)}")
+
+    if source_tuple is not None:
+        _, raw_files, parsed_files, src_skipped = source_tuple
+        verify_mihomo = (
+            None
+            if preloaded_source is not None
+            else (mihomo if mihomo is not None else shutil.which("mihomo"))
+        )
+        _verify_against_source(
+            out,
+            manifest,
+            files,
+            parsed_files,
+            raw_files,
+            src_skipped,
+            mihomo=verify_mihomo,
+        )
     return manifest
+
+
+def verify_dir(
+    out_dir: Path | str,
+    source_dir: Path | str | None = None,
+    *,
+    upstream_commit: str | None = None,
+    mihomo: str | None = None,
+) -> dict:
+    return _verify_dir_impl(
+        out_dir,
+        source_dir=source_dir,
+        upstream_commit=upstream_commit,
+        mihomo=mihomo,
+    )
 
 
 def _populate_stage(
     stage: Path,
+    is_git: bool,
     source_files: list[tuple[str, Path]],
     parsed_files: dict[str, ParsedRuleFile],
     raw_files: dict[str, bytes],
@@ -820,7 +1164,11 @@ def _populate_stage(
     (stage / "manifest.json").write_bytes(manifest_bytes)
     (stage / "index.html").write_text(_render_index(manifest), encoding="utf-8")
     (stage / ".nojekyll").write_bytes(b"")
-    verify_dir(stage)
+    _verify_dir_impl(
+        stage,
+        upstream_commit=upstream_commit,
+        preloaded_source=(is_git, raw_files, parsed_files, skipped_deprecated),
+    )
     return manifest
 
 
@@ -833,21 +1181,13 @@ def build_rules(
 ) -> dict:
     if upstream_commit == "":
         upstream_commit = None
-    source_files = discover_upstream_files(Path(source_dir))
-    raw_files: dict[str, bytes] = {}
-    parsed_files: dict[str, ParsedRuleFile] = {}
-    skipped_deprecated: list[str] = []
-    active_specs: list[RuleFileSpec] = []
-    for upstream_path, path in source_files:
-        raw = path.read_bytes()
-        parsed = parse_and_validate_file(raw, upstream_path=upstream_path)
-        raw_files[upstream_path] = raw
-        parsed_files[upstream_path] = parsed
-        if parsed.deprecated:
-            skipped_deprecated.append(upstream_path)
-        else:
-            active_specs.append(parsed.spec)
-    validate_minimum_counts(active_specs)
+    if upstream_commit is None and _is_git_repo(Path(source_dir)):
+        upstream_commit = _resolve_git_commit(Path(source_dir), None)
+    is_git, source_files, raw_files, parsed_files, skipped_deprecated, _ = (
+        _load_and_validate_source(
+            Path(source_dir), upstream_commit=upstream_commit
+        )
+    )
 
     out = Path(out_dir).resolve()
     if out.exists() and not out.is_dir():
@@ -859,6 +1199,7 @@ def build_rules(
     try:
         manifest = _populate_stage(
             stage,
+            is_git,
             source_files,
             parsed_files,
             raw_files,
@@ -896,6 +1237,9 @@ def main(argv: list[str] | None = None) -> int:
     build_parser.add_argument("--upstream-commit", default=None)
     verify_parser = subparsers.add_parser("verify")
     verify_parser.add_argument("--out-dir", required=True)
+    verify_parser.add_argument("--source-dir", default=None)
+    verify_parser.add_argument("--upstream-commit", default=None)
+    verify_parser.add_argument("--mihomo", default=None)
     args = parser.parse_args(argv)
     try:
         if args.command == "build":
@@ -910,7 +1254,12 @@ def main(argv: list[str] | None = None) -> int:
                 f"{Path(args.out_dir).resolve()}"
             )
         else:
-            manifest = verify_dir(args.out_dir)
+            manifest = verify_dir(
+                args.out_dir,
+                source_dir=args.source_dir,
+                upstream_commit=args.upstream_commit,
+                mihomo=args.mihomo,
+            )
             print(
                 f"Verified {manifest['counts']['total']} rule files in "
                 f"{Path(args.out_dir).resolve()} (upstream {manifest['upstream_commit']})"

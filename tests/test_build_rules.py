@@ -422,24 +422,58 @@ class BuildTestCase(unittest.TestCase):
     def make_compact_fixture(self, name: str = "fixture") -> Path:
         return create_compact_fixture(self.case_dir / name)
 
-    def build(self, fixture: Path, name: str = "dist") -> tuple[Path, dict]:
+    def init_git_repo(self, fixture: Path, message: str = "init") -> str:
+        subprocess.run(["git", "init", "-q", str(fixture)], check=True)
+        subprocess.run(
+            ["git", "-C", str(fixture), "config", "user.name", "Test User"],
+            check=True,
+        )
+        subprocess.run(
+            ["git", "-C", str(fixture), "config", "user.email", "test@example.com"],
+            check=True,
+        )
+        return self.git_commit(fixture, message)
+
+    def git_commit(self, repo: Path, message: str = "update") -> str:
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+        subprocess.run(
+            ["git", "-C", str(repo), "commit", "-q", "--no-gpg-sign", "-m", message],
+            check=True,
+        )
+        return subprocess.check_output(
+            ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
+        ).strip()
+
+    def build(
+        self,
+        fixture: Path,
+        name: str = "dist",
+        *,
+        upstream_commit: str | None = TEST_COMMIT,
+    ) -> tuple[Path, dict]:
         out = self.case_dir / name
         manifest = build_rules.build_rules(
             source_dir=fixture,
             mihomo=MIHOMO,
             out_dir=out,
-            upstream_commit=TEST_COMMIT,
+            upstream_commit=upstream_commit,
         )
         return out, manifest
 
-    def assert_rejected(self, fixture: Path, pattern: str | None = None) -> None:
+    def assert_rejected(
+        self,
+        fixture: Path,
+        pattern: str | None = None,
+        *,
+        upstream_commit: str | None = TEST_COMMIT,
+    ) -> None:
         out = self.case_dir / "out"
         with self.assertRaises(build_rules.ValidationError) as ctx:
             build_rules.build_rules(
                 source_dir=fixture,
                 mihomo=MIHOMO,
                 out_dir=out,
-                upstream_commit=TEST_COMMIT,
+                upstream_commit=upstream_commit,
             )
         if pattern is not None:
             self.assertRegex(str(ctx.exception), pattern)
@@ -450,9 +484,25 @@ class FullBuildTests(BuildTestCase):
     def test_full_build_verify_and_preservation(self):
         upstream = UPSTREAM_DIR
         self.assertTrue(upstream.is_dir(), f"UPSTREAM_DIR not found: {upstream}")
-        dist, manifest = self.build(upstream, "dist-full")
-        verified = build_rules.verify_dir(dist)
+        expected_commit = (
+            subprocess.check_output(
+                ["git", "-C", str(upstream), "rev-parse", "HEAD"], text=True
+            ).strip()
+            if (upstream / ".git").exists()
+            else TEST_COMMIT
+        )
+        dist, manifest = self.build(
+            upstream, "dist-full", upstream_commit=expected_commit
+        )
+        verified = build_rules.verify_dir(dist, source_dir=upstream)
         self.assertEqual(verified, manifest)
+        verified_with_upstream = build_rules.verify_dir(
+            dist,
+            source_dir=upstream,
+            upstream_commit=expected_commit,
+            mihomo=MIHOMO,
+        )
+        self.assertEqual(verified_with_upstream, manifest)
 
         expected_map = expected_upstream_mapping(upstream)
         counts = Counter(item[2] for item in expected_map.values())
@@ -460,16 +510,20 @@ class FullBuildTests(BuildTestCase):
             "mihomo_mrs": counts["mrs"], "mihomo_txt": counts["text"],
             "sr_conf": counts["conf"], "total": len(expected_map),
         })
-        self.assertGreaterEqual(len(expected_map), 135)
+        self.assertTrue(all(counts[k] > 0 for k in ("mrs","text","conf")))
         self.assertEqual(manifest["schema_version"], 2)
         self.assertEqual(manifest["upstream_repo"], "https://github.com/SukkaLab/ruleset.skk.moe")
-        self.assertEqual(manifest["upstream_commit"], TEST_COMMIT)
+        self.assertEqual(manifest["upstream_commit"], expected_commit)
         self.assertEqual(
             manifest["builder_sha256"],
             hashlib.sha256((REPO_ROOT / "build_rules.py").read_bytes()).hexdigest(),
         )
         self.assertEqual(manifest["mihomo_version"], mihomo_version())
-        self.assertEqual(manifest["skipped_deprecated"], SKIPPED_DEPRECATED)
+        deprecated = sorted(p.relative_to(upstream).as_posix()
+                            for side, ext in (("Clash","txt"),("List","conf"))
+                            for layer in ("domainset","non_ip","ip")
+                            for p in (upstream/side/layer).glob("*."+ext) if is_deprecated_source(p))
+        self.assertEqual(manifest["skipped_deprecated"], deprecated)
         self.assertEqual(set(manifest["sha256"]), set(expected_map))
         self.assertEqual(set(manifest["files"]), set(expected_map))
 
@@ -555,7 +609,7 @@ class FullBuildTests(BuildTestCase):
             "https://github.com/Zhzy223/sukka-ruleset-mrs",
             "AGPL-3.0",
             "CC BY-SA 2.0",
-            TEST_COMMIT,
+            expected_commit,
             manifest["mihomo_version"],
             "mihomo .mrs",
             "mihomo .txt",
@@ -571,7 +625,7 @@ class FullBuildTests(BuildTestCase):
         self.assertIn('href="manifest.json"', index_text)
         self.assertNotIn("<script", index_text.lower())
         self.assertNotIn('rel="stylesheet"', index_text.lower())
-        for rel in SKIPPED_DEPRECATED:
+        for rel in deprecated:
             self.assertNotIn(rel, index_text)
 
 
@@ -883,6 +937,244 @@ class ValidationRejectionTests(BuildTestCase):
                 fixture = self.make_compact_fixture(f"missing-one-{index}")
                 (fixture / rel).unlink()
                 self.assert_rejected(fixture, r"below minimum")
+
+
+class GitUpstreamIntegrityTests(BuildTestCase):
+    def _rewrite_manifest_and_index(self, dist: Path, manifest: dict) -> None:
+        (dist / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        (dist / "index.html").write_text(
+            build_rules._render_index(manifest), encoding="utf-8"
+        )
+
+    def test_rejects_same_type_equal_count_substitution(self):
+        cases = (
+            ("Clash/domainset/apple_cdn.txt", "Clash/domainset/evil_cdn.txt", ["+.evil.example"]),
+            ("Clash/non_ip/nonip_00.txt", "Clash/non_ip/evil_00.txt", ["DOMAIN,evil.example"]),
+            ("List/non_ip/listnonip_00.conf", "List/non_ip/evil_00.conf", ["DOMAIN,evil.example"]),
+        )
+        for index, (old_rel, new_rel, rows) in enumerate(cases):
+            for staged in (False, True):
+                with self.subTest(old_rel=old_rel, staged=staged):
+                    repo = self.make_compact_fixture(f"sub-{index}-{staged}")
+                    commit = self.init_git_repo(repo)
+                    (repo / old_rel).unlink()
+                    (repo / new_rel).write_bytes(rule_file_bytes("Substitute", rows))
+                    if staged:
+                        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+                    self.assert_rejected(
+                        repo, r"missing .* file|unexpected file", upstream_commit=commit
+                    )
+
+    def test_rejects_uncommitted_content_change_swap_and_deprecate_replace(self):
+        repo = self.make_compact_fixture("tamper-content")
+        commit = self.init_git_repo(repo)
+        append_rule(repo / "Clash/non_ip/lan.txt", "DOMAIN,injected.example")
+        self.assert_rejected(repo, r"content differs", upstream_commit=commit)
+
+        repo_swap = self.make_compact_fixture("tamper-swap")
+        commit_swap = self.init_git_repo(repo_swap)
+        a_path = repo_swap / "Clash/non_ip/nonip_00.txt"
+        b_path = repo_swap / "Clash/non_ip/nonip_01.txt"
+        a_bytes, b_bytes = a_path.read_bytes(), b_path.read_bytes()
+        a_path.write_bytes(b_bytes)
+        b_path.write_bytes(a_bytes)
+        self.assert_rejected(repo_swap, r"content differs", upstream_commit=commit_swap)
+
+        repo_dep = self.make_compact_fixture("tamper-dep-replace")
+        commit_dep = self.init_git_repo(repo_dep)
+        (repo_dep / "Clash/non_ip/nonip_00.txt").write_bytes(DEPRECATED_BYTES)
+        (repo_dep / "Clash/non_ip/replacement.txt").write_bytes(
+            rule_file_bytes("Replacement", ["DOMAIN,replacement.example"])
+        )
+        self.assert_rejected(repo_dep, r"unexpected file", upstream_commit=commit_dep)
+
+    def test_rejects_symlink_and_fake_git_and_wrong_commit(self):
+        repo = self.make_compact_fixture("symlink-git")
+        commit = self.init_git_repo(repo)
+        target = repo / "Clash/non_ip/nonip_00.txt"
+        target.unlink()
+        target.symlink_to(repo / "Clash/non_ip/nonip_01.txt")
+        self.assert_rejected(repo, r"symlink", upstream_commit=commit)
+
+        fake_git = self.make_compact_fixture("fake-git")
+        (fake_git / ".git").mkdir()
+        (fake_git / "Clash/domainset/apple_cdn.txt").unlink()
+        self.assert_rejected(fake_git, r"git", upstream_commit=TEST_COMMIT)
+
+        repo_commits = self.make_compact_fixture("two-commits")
+        commit1 = self.init_git_repo(repo_commits, "c1")
+        append_rule(repo_commits / "Clash/non_ip/lan.txt", "DOMAIN,added-in-c2.example")
+        commit2 = self.git_commit(repo_commits, "c2")
+        self.assertNotEqual(commit1, commit2)
+        self.assert_rejected(repo_commits, r"content differs", upstream_commit=commit1)
+        self.assert_rejected(
+            repo_commits,
+            r"git command failed",
+            upstream_commit="f" * 40,
+        )
+        self.assert_rejected(repo_commits, r"invalid upstream_commit", upstream_commit="bad")
+
+    def test_source_loader_honors_real_commit_add_delete_deprecate(self):
+        repo = self.make_compact_fixture("real-commits-loader")
+        self.init_git_repo(repo, "base")
+
+        (repo / "Clash/non_ip/new_added.txt").write_bytes(
+            rule_file_bytes("New", ["DOMAIN,new-added.example"])
+        )
+        c_add = self.git_commit(repo, "add")
+        is_git, _, _, _, _, active_add = build_rules._load_and_validate_source(
+            repo, upstream_commit=c_add
+        )
+        self.assertTrue(is_git)
+        self.assertEqual(len(active_add), 136)
+
+        (repo / "Clash/non_ip/new_added.txt").unlink()
+        (repo / "Clash/domainset/apple_cdn.txt").unlink()
+        (repo / "Clash/non_ip/nonip_00.txt").unlink()
+        (repo / "List/ip/listip_00.conf").unlink()
+        c_del = self.git_commit(repo, "delete below static minimums")
+        _, _, _, _, _, active_del = build_rules._load_and_validate_source(
+            repo, upstream_commit=c_del
+        )
+        self.assertEqual(len(active_del), 132)
+
+        (repo / "Clash/domainset/cdn.txt").write_bytes(DEPRECATED_BYTES)
+        c_dep = self.git_commit(repo, "deprecate below static minimums")
+        _, _, _, _, skipped_dep, active_dep = build_rules._load_and_validate_source(
+            repo, upstream_commit=c_dep
+        )
+        self.assertIn("Clash/domainset/cdn.txt", skipped_dep)
+        self.assertEqual(len(active_dep), 131)
+
+    def test_git_real_commit_add_delete_deprecate_end_to_end(self):
+        repo = self.make_compact_fixture("git-e2e")
+        c1 = self.init_git_repo(repo, "baseline")
+        out1, m1 = self.build(repo, "dist-c1", upstream_commit=c1)
+        self.assertEqual(
+            build_rules.verify_dir(out1, source_dir=repo, upstream_commit=c1, mihomo=MIHOMO),
+            m1,
+        )
+
+        (repo / "Clash/domainset/extra_dom.txt").write_bytes(
+            rule_file_bytes("Extra dom", ["+.extra-dom.example"])
+        )
+        c2 = self.git_commit(repo, "add domainset")
+        out2, m2 = self.build(repo, "dist-c2", upstream_commit=c2)
+        self.assertEqual(m2["counts"]["mihomo_mrs"], 13)
+        self.assertEqual(
+            build_rules.verify_dir(out2, source_dir=repo, upstream_commit=c2, mihomo=MIHOMO),
+            m2,
+        )
+
+        (repo / "Clash/domainset/extra_dom.txt").unlink()
+        (repo / "Clash/domainset/apple_cdn.txt").unlink()
+        (repo / "Clash/non_ip/nonip_00.txt").unlink()
+        (repo / "List/ip/listip_00.conf").unlink()
+        c3 = self.git_commit(repo, "delete below baseline")
+        out3, m3 = self.build(repo, "dist-c3", upstream_commit=c3)
+        self.assertEqual(
+            m3["counts"],
+            {"mihomo_mrs": 11, "mihomo_txt": 55, "sr_conf": 66, "total": 132},
+        )
+        self.assertEqual(
+            build_rules.verify_dir(out3, source_dir=repo, upstream_commit=c3, mihomo=MIHOMO),
+            m3,
+        )
+
+        (repo / "Clash/domainset/cdn.txt").write_bytes(DEPRECATED_BYTES)
+        c4 = self.git_commit(repo, "deprecate below baseline")
+        out4, m4 = self.build(repo, "dist-c4", upstream_commit=c4)
+        self.assertEqual(m4["counts"]["mihomo_mrs"], 10)
+        self.assertIn("Clash/domainset/cdn.txt", m4["skipped_deprecated"])
+        self.assertEqual(
+            build_rules.verify_dir(out4, source_dir=repo, upstream_commit=c4, mihomo=MIHOMO),
+            m4,
+        )
+
+    def test_verify_dir_with_source_detects_tampered_dist_and_manifest(self):
+        repo = self.make_compact_fixture("verify-upstream")
+        c1 = self.init_git_repo(repo, "c1")
+        base_dist, manifest = self.build(repo, "dist-base", upstream_commit=c1)
+
+        cli_ok = build_rules.main(
+            [
+                "verify",
+                "--out-dir",
+                str(base_dist),
+                "--source-dir",
+                str(repo),
+                "--upstream-commit",
+                c1,
+                "--mihomo",
+                MIHOMO,
+            ]
+        )
+        self.assertEqual(cli_ok, 0)
+
+        dist_sub = self.case_dir / "dist-sub"
+        shutil.copytree(base_dist, dist_sub)
+        old_key = "mihomo/non_ip/nonip_00.txt"
+        new_key = "mihomo/non_ip/evil_00.txt"
+        (dist_sub / new_key).write_bytes((dist_sub / old_key).read_bytes())
+        (dist_sub / old_key).unlink()
+        m_sub = json.loads((dist_sub / "manifest.json").read_text(encoding="utf-8"))
+        m_sub["files"][new_key] = dict(m_sub["files"].pop(old_key))
+        m_sub["files"][new_key]["upstream_path"] = "Clash/non_ip/evil_00.txt"
+        m_sub["sha256"][new_key] = m_sub["sha256"].pop(old_key)
+        self._rewrite_manifest_and_index(dist_sub, m_sub)
+        build_rules.verify_dir(dist_sub)
+        with self.assertRaisesRegex(build_rules.ValidationError, r"missing|unexpected"):
+            build_rules.verify_dir(dist_sub, source_dir=repo, mihomo=MIHOMO)
+
+        dist_txt = self.case_dir / "dist-txt"
+        shutil.copytree(base_dist, dist_txt)
+        txt_path = dist_txt / "mihomo/non_ip/lan.txt"
+        new_bytes = txt_path.read_bytes() + b"DOMAIN,tampered.example\n"
+        txt_path.write_bytes(new_bytes)
+        new_sha = hashlib.sha256(new_bytes).hexdigest()
+        m_txt = json.loads((dist_txt / "manifest.json").read_text(encoding="utf-8"))
+        m_txt["files"]["mihomo/non_ip/lan.txt"]["bytes"] = len(new_bytes)
+        m_txt["files"]["mihomo/non_ip/lan.txt"]["sha256"] = new_sha
+        m_txt["sha256"]["mihomo/non_ip/lan.txt"] = new_sha
+        self._rewrite_manifest_and_index(dist_txt, m_txt)
+        build_rules.verify_dir(dist_txt)
+        with self.assertRaisesRegex(build_rules.ValidationError, r"content differs"):
+            build_rules.verify_dir(dist_txt, source_dir=repo, mihomo=MIHOMO)
+
+        dist_mrs = self.case_dir / "dist-mrs"
+        shutil.copytree(base_dist, dist_mrs)
+        apple_bytes = (dist_mrs / "mihomo/domainset/apple_cdn.mrs").read_bytes()
+        (dist_mrs / "mihomo/domainset/cdn.mrs").write_bytes(apple_bytes)
+        apple_sha = hashlib.sha256(apple_bytes).hexdigest()
+        m_mrs = json.loads((dist_mrs / "manifest.json").read_text(encoding="utf-8"))
+        m_mrs["files"]["mihomo/domainset/cdn.mrs"]["bytes"] = len(apple_bytes)
+        m_mrs["files"]["mihomo/domainset/cdn.mrs"]["sha256"] = apple_sha
+        m_mrs["sha256"]["mihomo/domainset/cdn.mrs"] = apple_sha
+        self._rewrite_manifest_and_index(dist_mrs, m_mrs)
+        build_rules.verify_dir(dist_mrs)
+        with self.assertRaisesRegex(build_rules.ValidationError, r"round-trip mismatch"):
+            build_rules.verify_dir(dist_mrs, source_dir=repo, mihomo=MIHOMO)
+
+        dist_meta = self.case_dir / "dist-meta"
+        shutil.copytree(base_dist, dist_meta)
+        m_meta = json.loads((dist_meta / "manifest.json").read_text(encoding="utf-8"))
+        m_meta["skipped_deprecated"].append("Clash/non_ip/extra_fake.txt")
+        m_meta["skipped_deprecated"].sort()
+        self._rewrite_manifest_and_index(dist_meta, m_meta)
+        build_rules.verify_dir(dist_meta)
+        with self.assertRaisesRegex(build_rules.ValidationError, r"skipped_deprecated"):
+            build_rules.verify_dir(dist_meta, source_dir=repo)
+
+        append_rule(repo / "Clash/non_ip/lan.txt", "DOMAIN,dirty.example")
+        with self.assertRaisesRegex(build_rules.ValidationError, r"content differs"):
+            build_rules.verify_dir(base_dist, source_dir=repo)
+        self.assertEqual(
+            build_rules.main(["verify", "--out-dir", str(base_dist), "--source-dir", str(repo)]),
+            1,
+        )
 
 
 if __name__ == "__main__":
