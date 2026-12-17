@@ -1,3 +1,4 @@
+import sys
 import contextlib
 import hashlib
 import io
@@ -9,6 +10,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 
 import build_rules
 

@@ -105,15 +105,20 @@ jobs:
             python3 workflow_verify.py summarize previous.json dist/manifest.json
           fi
 
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+
       - name: Compare snapshot and live site
         id: publish
         env:
+          PAGE_URL: ${{ steps.pages.outputs.base_url }}
           FORCE_REBUILD: ${{ inputs.force_rebuild || 'false' }}
         run: |
           set -euo pipefail
           tree=$(export GIT_INDEX_FILE="$RUNNER_TEMP/site.index"; git read-tree --empty && git add -f dist && git write-tree --prefix=dist/)
           if git rev-parse --verify origin/gh-pages^{tree} >/dev/null 2>&1 && [ "$tree" = "$(git rev-parse origin/gh-pages^{tree})" ]; then
-            if [ "$FORCE_REBUILD" != true ] && python3 check_site.py https://zhzy223.github.io/sukka-ruleset-mrs dist; then
+            if [ "$FORCE_REBUILD" != true ] && python3 check_site.py "$PAGE_URL" dist; then
               echo "deploy=false" >> "$GITHUB_OUTPUT"
             else
               echo "deploy=true" >> "$GITHUB_OUTPUT"
@@ -125,10 +130,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           snapshot=$(git commit-tree "$tree" -m "Deploy ruleset ${UPSTREAM_COMMIT}")
           git push --force-with-lease origin "$snapshot:refs/heads/gh-pages"
-
-      - name: Configure GitHub Pages
-        if: steps.publish.outputs.deploy == 'true'
-        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
 
       - name: Upload Pages artifact
         if: steps.publish.outputs.deploy == 'true'

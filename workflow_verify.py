@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -49,6 +50,8 @@ def fetch_file(base_url: str, path: str, *, timeout: int = 30) -> bytes:
     with urllib.request.urlopen(request, timeout=timeout) as response:
         if response.status != 200:
             raise RuntimeError(f"{url} returned HTTP {response.status}")
+        if response.geturl() != url:
+            raise RuntimeError(f"unexpected redirect for {url}")
         return response.read()
 
 
@@ -80,6 +83,20 @@ def verify_all(base_url: str, expected: dict[str, str]) -> None:
         raise RuntimeError(first_errors + suffix)
 
 
+def validate_hashes(expected, counts) -> None:
+    if (
+        not isinstance(expected, dict)
+        or not expected
+        or not isinstance(counts, dict)
+        or type(counts.get("total")) is not int
+        or counts["total"] != len(expected)
+    ):
+        raise RuntimeError("manifest.json sha256 table is empty or inconsistent with counts.total")
+    for digest in expected.values():
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise RuntimeError("invalid digest in manifest.json sha256 table")
+
+
 def parse_manifest(data: bytes, expected_sha: str) -> dict[str, str]:
     actual_sha = hashlib.sha256(data).hexdigest()
     if actual_sha != expected_sha:
@@ -87,19 +104,10 @@ def parse_manifest(data: bytes, expected_sha: str) -> dict[str, str]:
             f"manifest.json sha256 mismatch (expected {expected_sha}, got {actual_sha})"
         )
     manifest = json.loads(data.decode("utf-8"))
-    if manifest.get("schema_version") != 2:
+    if not isinstance(manifest, dict) or type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 2:
         raise RuntimeError("manifest.json schema_version is not 2")
     expected = manifest.get("sha256")
-    counts = manifest.get("counts")
-    if (
-        not isinstance(expected, dict)
-        or not expected
-        or not isinstance(counts, dict)
-        or counts.get("total") != len(expected)
-    ):
-        raise RuntimeError(
-            "manifest.json sha256 table is empty or inconsistent with counts.total"
-        )
+    validate_hashes(expected, manifest.get("counts"))
     return expected
 
 

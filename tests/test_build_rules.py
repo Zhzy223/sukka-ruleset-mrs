@@ -22,7 +22,6 @@ UPSTREAM_DIR = Path(os.environ.get("UPSTREAM_DIR", "_upstream")).resolve()
 MIHOMO = os.environ.get("MIHOMO", "mihomo")
 TEST_COMMIT = "0123456789abcdef0123456789abcdef01234567"
 TEST_RUN_DIR = REPO_ROOT.parent / f".test-run-{os.getpid()}-{uuid.uuid4().hex[:8]}"
-TEST_RUN_DIR.mkdir(parents=True, exist_ok=True)
 
 SKIPPED_DEPRECATED = [
     "Clash/domainset/reject_sukka.txt",
@@ -59,6 +58,10 @@ LIST_DOMSET_NAMES = (
     "reject_phishing",
     "speedtest",
 )
+
+
+def setUpModule():
+    TEST_RUN_DIR.mkdir()
 
 
 def tearDownModule():

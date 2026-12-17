@@ -1,8 +1,12 @@
+import sys
 import tempfile
 import unittest
 from urllib.error import HTTPError, URLError
 from pathlib import Path
 from unittest.mock import patch
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 
 from check_site import compare
 
@@ -86,3 +90,7 @@ class SiteTests(unittest.TestCase):
         with patch("urllib.request.urlopen", fetch):
             with self.assertRaisesRegex(ValueError, "SHA-256"):
                 compare("https://example.org/", self.root)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,3 +1,4 @@
+import sys
 import contextlib
 import hashlib
 import io
@@ -10,6 +11,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
 
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
+
 import workflow_verify
 
 
@@ -19,6 +23,11 @@ class RoutingHandler(BaseHTTPRequestHandler):
         path = self.path.lstrip("/").split("?", 1)[0]
         state["requests"].append(path)
         state["headers"][path] = dict(self.headers)
+        if path == "moved":
+            self.send_response(302)
+            self.send_header("Location", "/rules/a.txt")
+            self.end_headers()
+            return
         if path == "manifest.json" and state["manifest_failures"] > 0:
             state["manifest_failures"] -= 1
             self.send_response(503)
@@ -197,6 +206,11 @@ class WorkflowVerifyTests(unittest.TestCase):
         self.assertEqual(headers["User-Agent"], workflow_verify.USER_AGENT)
         self.assertEqual(headers["Cache-Control"], "no-cache")
 
+    def test_redirect_cannot_substitute_for_a_published_path(self):
+        self.write_site()
+        with self.assertRaisesRegex(RuntimeError, "redirect"):
+            workflow_verify.fetch_file(self.start_server(), "moved")
+
     def test_fetch_file_rejects_non_200_and_missing_status(self):
         self.write_site()
         base = self.start_server(statuses={"empty": 204})
@@ -297,6 +311,19 @@ class WorkflowVerifyTests(unittest.TestCase):
                 digest = hashlib.sha256(data).hexdigest()
                 with self.assertRaisesRegex(RuntimeError, "sha256 table"):
                     workflow_verify.parse_manifest(data, digest)
+
+    def test_manifest_rejects_type_coercion_and_invalid_hashes(self):
+        with self.assertRaisesRegex(RuntimeError, "schema_version"):
+            workflow_verify.parse_manifest(b"[]", hashlib.sha256(b"[]").hexdigest())
+        for schema, count, digest in [
+            (2.0, 1, "a" * 64), (2, True, "a" * 64), (2, 1.0, "a" * 64),
+            (2, 1, 123), (2, 1, "z" * 64), (2, 1, "0" * 63), (2, 1, "0" * 65),
+        ]:
+            with self.subTest(schema=schema, count=count, digest=digest):
+                data = json.dumps({"schema_version": schema, "counts": {"total": count},
+                                   "sha256": {"a": digest}}).encode()
+                with self.assertRaises(RuntimeError):
+                    workflow_verify.parse_manifest(data, hashlib.sha256(data).hexdigest())
 
     def test_parse_manifest_rejects_invalid_json(self):
         data = b"{bad"
