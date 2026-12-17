@@ -444,6 +444,22 @@ class WorkflowVerifyTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 workflow_verify.main(["unknown"])
 
+    def test_deploy_job_checks_out_repository_before_verify_live(self):
+        workflow_path = (
+            Path(__file__).absolute().parent.parent
+            / ".github"
+            / "workflows"
+            / "sync-rules.yml"
+        )
+        text = workflow_path.read_text(encoding="utf-8")
+        deploy_section = text.split("\n  deploy:\n", 1)[1]
+        self.assertIn("contents: read", deploy_section)
+        checkout_pos = deploy_section.find("actions/checkout@")
+        verify_pos = deploy_section.find("python3 workflow_verify.py verify-live")
+        self.assertNotEqual(checkout_pos, -1)
+        self.assertNotEqual(verify_pos, -1)
+        self.assertLess(checkout_pos, verify_pos)
+
 
 if __name__ == "__main__":
     unittest.main()
