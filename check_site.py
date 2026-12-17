@@ -1,9 +1,26 @@
 import hashlib
 import sys
+import time
 import urllib.request
+from urllib.error import HTTPError, URLError
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote
+
+
+def fetch(request, limit):
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                if response.status != 200 or response.geturl() != request.full_url:
+                    raise ValueError(f"Unexpected response for {request.full_url}")
+                return response.read(limit)
+        except (URLError, TimeoutError, ConnectionError) as exc:
+            if isinstance(exc, HTTPError) and exc.code not in (502, 503, 504):
+                raise
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
 
 
 def compare(base, root):
@@ -11,10 +28,7 @@ def compare(base, root):
         name = path.relative_to(root).as_posix()
         url = base.rstrip("/") + "/" + quote(name)
         request = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
-        with urllib.request.urlopen(request, timeout=20) as response:
-            if response.status != 200 or response.geturl() != url:
-                raise ValueError(f"Unexpected response for {name}")
-            data = response.read(path.stat().st_size + 1)
+        data = fetch(request, path.stat().st_size + 1)
         if hashlib.sha256(data).digest() != hashlib.sha256(path.read_bytes()).digest():
             raise ValueError(f"SHA-256 mismatch for {name}")
 
