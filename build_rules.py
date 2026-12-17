@@ -111,74 +111,81 @@ def _sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def spec_for_upstream_path(upstream_path: str) -> RuleFileSpec:
-    parts = PurePosixPath(upstream_path).parts
-    if len(parts) != 3:
-        raise ValidationError(f"{upstream_path}: unexpected upstream path")
-    side, layer, filename = parts
+_CLASH_IP_VALIDATION = {
+    "china_ip": "clash-ipv4-cidr",
+    "china_ip_ipv6": "clash-ipv6-cidr",
+}
+
+
+def _validate_side_layer(upstream_path: str, side: str, layer: str) -> None:
     if side not in SIDES:
         raise ValidationError(f"{upstream_path}: unsupported upstream side {side!r}")
     if layer not in LAYERS:
         raise ValidationError(f"{upstream_path}: unsupported upstream layer {layer!r}")
+
+
+def _extract_stem(upstream_path: str, side: str, filename: str) -> str:
     extension = ".txt" if side == "Clash" else ".conf"
     if not filename.endswith(extension):
         raise ValidationError(f"{upstream_path}: expected a {extension} file")
     stem = filename.removesuffix(extension)
     if not stem:
         raise ValidationError(f"{upstream_path}: empty rule set name")
-    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*",stem):
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", stem):
         raise ValidationError(f"{upstream_path}: unsafe rule set name")
-    if side == "Clash":
-        if layer == "domainset":
-            return RuleFileSpec(
-                upstream_path=upstream_path,
-                side=side,
-                layer=layer,
-                stem=stem,
-                output_path=f"mihomo/domainset/{stem}.mrs",
-                behavior="domain",
-                format="mrs",
-                validation_kind="clash-domain",
-            )
-        if layer == "ip" and stem == "china_ip":
-            return RuleFileSpec(
-                upstream_path=upstream_path,
-                side=side,
-                layer=layer,
-                stem=stem,
-                output_path=f"mihomo/ip/{stem}.mrs",
-                behavior="ipcidr",
-                format="mrs",
-                validation_kind="clash-ipv4-cidr",
-            )
-        if layer == "ip" and stem == "china_ip_ipv6":
-            return RuleFileSpec(
-                upstream_path=upstream_path,
-                side=side,
-                layer=layer,
-                stem=stem,
-                output_path=f"mihomo/ip/{stem}.mrs",
-                behavior="ipcidr",
-                format="mrs",
-                validation_kind="clash-ipv6-cidr",
-            )
-        if layer in ("non_ip", "ip"):
-            return RuleFileSpec(
-                upstream_path=upstream_path,
-                side=side,
-                layer=layer,
-                stem=stem,
-                output_path=f"mihomo/{layer}/{stem}.txt",
-                behavior="classical",
-                format="text",
-                validation_kind="clash-rules",
-            )
-        raise ValidationError(f"{upstream_path}: unsupported Clash layer {layer!r}")
+    return stem
+
+
+def _split_upstream_path(upstream_path: str) -> tuple[str, str, str]:
+    parts = PurePosixPath(upstream_path).parts
+    if len(parts) != 3:
+        raise ValidationError(f"{upstream_path}: unexpected upstream path")
+    side, layer, filename = parts
+    _validate_side_layer(upstream_path, side, layer)
+    return side, layer, _extract_stem(upstream_path, side, filename)
+
+
+def _clash_spec(upstream_path: str, layer: str, stem: str) -> RuleFileSpec:
+    if layer == "domainset":
+        return RuleFileSpec(
+            upstream_path=upstream_path,
+            side="Clash",
+            layer=layer,
+            stem=stem,
+            output_path=f"mihomo/domainset/{stem}.mrs",
+            behavior="domain",
+            format="mrs",
+            validation_kind="clash-domain",
+        )
+    if layer == "ip" and stem in _CLASH_IP_VALIDATION:
+        return RuleFileSpec(
+            upstream_path=upstream_path,
+            side="Clash",
+            layer=layer,
+            stem=stem,
+            output_path=f"mihomo/ip/{stem}.mrs",
+            behavior="ipcidr",
+            format="mrs",
+            validation_kind=_CLASH_IP_VALIDATION[stem],
+        )
+    return RuleFileSpec(
+        upstream_path=upstream_path,
+        side="Clash",
+        layer=layer,
+        stem=stem,
+        output_path=f"mihomo/{layer}/{stem}.txt",
+        behavior="classical",
+        format="text",
+        validation_kind="clash-rules",
+    )
+
+
+def _list_spec(upstream_path: str, layer: str, stem: str) -> RuleFileSpec:
     behavior = "domain-set" if layer == "domainset" else "rule-set"
     validation_kind = "list-domainset" if layer == "domainset" else "sr-rules"
     return RuleFileSpec(
         upstream_path=upstream_path,
-        side=side,
+        side="List",
         layer=layer,
         stem=stem,
         output_path=f"sr/{layer}/{stem}.conf",
@@ -186,6 +193,13 @@ def spec_for_upstream_path(upstream_path: str) -> RuleFileSpec:
         format="conf",
         validation_kind=validation_kind,
     )
+
+
+def spec_for_upstream_path(upstream_path: str) -> RuleFileSpec:
+    side, layer, stem = _split_upstream_path(upstream_path)
+    if side == "Clash":
+        return _clash_spec(upstream_path, layer, stem)
+    return _list_spec(upstream_path, layer, stem)
 
 
 def validate_domain(value: str, *, label: str, allow_wildcard: bool = False) -> None:
@@ -197,7 +211,7 @@ def validate_domain(value: str, *, label: str, allow_wildcard: bool = False) -> 
         )
     pattern = WILDCARD_LABEL_RE if allow_wildcard else DOMAIN_LABEL_RE
     for part in value.split("."):
-        if not part or len(part) > 63 or not pattern.fullmatch(part):
+        if len(part) > 63 or not pattern.fullmatch(part):
             raise ValidationError(f"{label}: invalid domain {value!r}")
 
 
@@ -226,7 +240,7 @@ _LOGIC_RULE_TYPES = frozenset({"AND", "OR", "NOT"})
 
 
 def _validate_no_resolve_flag(
-    rule_type: str, parts: list[str], label: str, *, require_value: bool = False
+    rule_type: str, parts: list[str], label: str, *, require_value: bool
 ) -> None:
     if len(parts) not in (2, 3) or (require_value and not parts[1]):
         raise ValidationError(f"{label}: malformed {rule_type} rule")
@@ -244,9 +258,7 @@ def _validate_domain_rule(rule_type: str, parts: list[str], label: str) -> None:
 
 
 def _validate_network_rule(rule_type: str, parts: list[str], label: str) -> None:
-    _validate_no_resolve_flag(
-        rule_type, parts, label, require_value=rule_type == "GEOIP"
-    )
+    _validate_no_resolve_flag(rule_type, parts, label, require_value=rule_type == "GEOIP")
     if rule_type in ("IP-CIDR", "IP-CIDR6"):
         version = 4 if rule_type == "IP-CIDR" else 6
         validate_cidr(parts[1], version=version, label=label)
@@ -308,9 +320,7 @@ def _validate_logic_rule(
 def _validate_typed_rule_row(
     spec: RuleFileSpec, row: str, upstream_path: str, label: str
 ) -> None:
-    allowed_types = (
-        CLASH_RULE_TYPES if spec.validation_kind == "clash-rules" else SR_RULE_TYPES
-    )
+    allowed_types = CLASH_RULE_TYPES if spec.validation_kind == "clash-rules" else SR_RULE_TYPES
     parts = row.split(",")
     rule_type = parts[0]
     if rule_type not in allowed_types:
@@ -325,8 +335,6 @@ def _validate_typed_rule_row(
         _validate_payload_rule(rule_type, row, parts, label)
     elif rule_type in _LOGIC_RULE_TYPES:
         _validate_logic_rule(spec, rule_type, row, upstream_path, label)
-    else:
-        raise ValidationError(f"{label}: disallowed or unknown rule type {rule_type!r}")
 
 
 def _validate_rule_row(spec: RuleFileSpec, row: str, upstream_path: str) -> None:
@@ -348,8 +356,7 @@ def validate_rows(spec: RuleFileSpec, rows: tuple[str, ...] | list[str]) -> None
         _validate_rule_row(spec, row, spec.upstream_path)
 
 
-def parse_and_validate_file(raw: bytes, *, upstream_path: str) -> ParsedRuleFile:
-    spec = spec_for_upstream_path(upstream_path)
+def _decode_rule_lines(raw: bytes, upstream_path: str) -> list[str]:
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -357,16 +364,21 @@ def parse_and_validate_file(raw: bytes, *, upstream_path: str) -> ParsedRuleFile
     lines = text.splitlines()
     if not lines:
         raise ValidationError(f"{upstream_path}: empty file")
+    return lines
 
-    if any(line.strip() == DEPRECATED_TITLE for line in lines[:4]):
-        all_rows = [
-            line
-            for line in lines
-            if line.strip() and not line.strip().startswith("#")
-        ]
-        if not all_rows:
-            return ParsedRuleFile(spec=spec, deprecated=True, rows=(), license=None)
 
+def _deprecated_rule_file(
+    spec: RuleFileSpec, lines: list[str], upstream_path: str
+) -> ParsedRuleFile | None:
+    if not any(line.strip() == DEPRECATED_TITLE for line in lines[:4]):
+        return None
+    all_rows = [line for line in lines if line.strip() and not line.strip().startswith("#")]
+    if all_rows:
+        return None
+    return ParsedRuleFile(spec=spec, deprecated=True, rows=(), license=None)
+
+
+def _validate_rule_envelope(lines: list[str], upstream_path: str) -> None:
     if not any(line.strip().startswith(TITLE_PREFIX) for line in lines[:4]):
         raise ValidationError(
             f"{upstream_path}: missing title line ({TITLE_PREFIX}...) in first 4 lines"
@@ -374,11 +386,18 @@ def parse_and_validate_file(raw: bytes, *, upstream_path: str) -> ParsedRuleFile
     if not EOF_LINE_RE.fullmatch(lines[-1]):
         raise ValidationError(f"{upstream_path}: last line is not an EOF marker")
 
-    license_matches = []
+
+def _header_matches(lines: list[str], pattern: re.Pattern[str]) -> list[str]:
+    matches: list[str] = []
     for line in lines[:10]:
-        match = LICENSE_LINE_RE.fullmatch(line.strip())
+        match = pattern.fullmatch(line.strip())
         if match:
-            license_matches.append(match.group(1).strip())
+            matches.append(match.group(1).strip())
+    return matches
+
+
+def _parse_license(lines: list[str], upstream_path: str) -> str:
+    license_matches = _header_matches(lines, LICENSE_LINE_RE)
     if len(license_matches) != 1:
         raise ValidationError(
             f"{upstream_path}: expected exactly one # License header in first 10 lines"
@@ -386,28 +405,40 @@ def parse_and_validate_file(raw: bytes, *, upstream_path: str) -> ParsedRuleFile
     license_raw = license_matches[0]
     if license_raw not in LICENSE_IDS:
         raise ValidationError(f"{upstream_path}: unknown license {license_raw!r}")
-    license_id = LICENSE_IDS[license_raw]
+    return LICENSE_IDS[license_raw]
 
-    size_matches = []
-    for line in lines[:10]:
-        match = SIZE_LINE_RE.fullmatch(line.strip())
-        if match:
-            size_matches.append(int(match.group(1)))
+
+def _parse_size(lines: list[str], upstream_path: str) -> int:
+    size_matches = _header_matches(lines, SIZE_LINE_RE)
     if len(size_matches) != 1:
         raise ValidationError(
             f"{upstream_path}: expected exactly one valid # Size header in first 10 lines"
         )
-    size_header = size_matches[0]
+    return int(size_matches[0])
 
-    bars = [index for index, line in enumerate(lines) if HEADER_BAR_RE.fullmatch(line.strip())]
+
+def _find_header_end(lines: list[str], upstream_path: str) -> int:
+    bars = [
+        index
+        for index, line in enumerate(lines)
+        if HEADER_BAR_RE.fullmatch(line.strip())
+    ]
     if len(bars) < 2:
         raise ValidationError(f"{upstream_path}: missing header bars")
     header_end = bars[1]
-    if any(line.strip() and not line.lstrip().startswith("#") for line in lines[:header_end]):
+    if any(
+        line.strip() and not line.lstrip().startswith("#")
+        for line in lines[:header_end]
+    ):
         raise ValidationError(f"{upstream_path}: non-comment in header")
     if header_end >= len(lines) - 1:
         raise ValidationError(f"{upstream_path}: no rule rows")
+    return header_end
 
+
+def _collect_rule_rows(
+    lines: list[str], header_end: int, upstream_path: str
+) -> tuple[list[str], int]:
     body_count = 0
     rows: list[str] = []
     for line in lines[header_end + 1 : -1]:
@@ -420,15 +451,34 @@ def parse_and_validate_file(raw: bytes, *, upstream_path: str) -> ParsedRuleFile
         rows.append(stripped)
     if not rows:
         raise ValidationError(f"{upstream_path}: no rule rows")
-    if size_header < len(rows):
+    return rows, body_count
+
+
+def _validate_size_bounds(
+    size_header: int, rule_count: int, body_count: int, upstream_path: str
+) -> None:
+    if size_header < rule_count:
         raise ValidationError(
-            f"{upstream_path}: # Size {size_header} is smaller than rule count {len(rows)}"
+            f"{upstream_path}: # Size {size_header} is smaller than rule count {rule_count}"
         )
     if size_header > body_count:
         raise ValidationError(
             f"{upstream_path}: # Size {size_header} exceeds body line count {body_count}"
         )
 
+
+def parse_and_validate_file(raw: bytes, *, upstream_path: str) -> ParsedRuleFile:
+    spec = spec_for_upstream_path(upstream_path)
+    lines = _decode_rule_lines(raw, upstream_path)
+    deprecated = _deprecated_rule_file(spec, lines, upstream_path)
+    if deprecated is not None:
+        return deprecated
+    _validate_rule_envelope(lines, upstream_path)
+    license_id = _parse_license(lines, upstream_path)
+    size_header = _parse_size(lines, upstream_path)
+    header_end = _find_header_end(lines, upstream_path)
+    rows, body_count = _collect_rule_rows(lines, header_end, upstream_path)
+    _validate_size_bounds(size_header, len(rows), body_count, upstream_path)
     validated_rows = tuple(rows)
     validate_rows(spec, validated_rows)
     return ParsedRuleFile(
@@ -453,7 +503,7 @@ def discover_upstream_files(source_dir: Path) -> list[tuple[str, Path]]:
                 if path.is_file():
                     relative_path = f"{side}/{layer}/{path.name}"
                     discovered.append((relative_path, path))
-    discovered.sort(key=lambda item: item[0])
+    discovered.sort()
     return discovered
 
 
@@ -498,14 +548,7 @@ def _resolve_git_commit(root: Path, upstream_commit: str | None) -> str:
     )
     if Path(toplevel_raw).resolve() != root.resolve():
         raise ValidationError(f"{root}: git repository root mismatch ({toplevel_raw})")
-    if upstream_commit is not None:
-        if not isinstance(upstream_commit, str) or not re.fullmatch(
-            r"[0-9a-f]{40}", upstream_commit
-        ):
-            raise ValidationError(f"invalid upstream_commit {upstream_commit!r}")
-        ref = upstream_commit
-    else:
-        ref = "HEAD"
+    ref = _commit_ref(upstream_commit)
     resolved = (
         _run_git(
             root,
@@ -514,13 +557,21 @@ def _resolve_git_commit(root: Path, upstream_commit: str | None) -> str:
         .decode("utf-8", errors="replace")
         .strip()
     )
-    if not re.fullmatch(r"[0-9a-f]{40}", resolved):
+    if not _is_commit_sha(resolved):
         raise ValidationError(f"{root}: resolved invalid commit {resolved!r}")
     if upstream_commit is not None and resolved != upstream_commit:
         raise ValidationError(
             f"{root}: commit {upstream_commit} resolved to {resolved}"
         )
     return resolved
+
+
+def _commit_ref(upstream_commit: str | None) -> str:
+    if upstream_commit is None:
+        return "HEAD"
+    if not _is_commit_sha(upstream_commit):
+        raise ValidationError(f"invalid upstream_commit {upstream_commit!r}")
+    return upstream_commit
 
 
 def _git_blob_sha(data: bytes, *, hex_len: int) -> str:
@@ -530,6 +581,31 @@ def _git_blob_sha(data: bytes, *, hex_len: int) -> str:
     if hex_len == 64:
         return hashlib.sha256(header + data).hexdigest()
     raise ValidationError(f"unsupported git object hash length: {hex_len}")
+
+
+def _collect_side_file(root: Path, entry: Path, disk_paths: set[str]) -> None:
+    rel = entry.relative_to(root).as_posix()
+    if entry.is_symlink():
+        raise ValidationError(f"{rel}: symlink is not allowed in git upstream")
+    if not entry.is_file():
+        raise ValidationError(f"{rel}: non-regular file is not allowed in git upstream")
+    disk_paths.add(rel)
+
+
+def _walk_side_dir(root: Path, side_dir: Path) -> set[str]:
+    disk_paths: set[str] = set()
+    for dirpath, dirnames, _ in os.walk(side_dir):
+        current = Path(dirpath)
+        for dirname in dirnames:
+            entry = current / dirname
+            if entry.is_symlink():
+                rel = entry.relative_to(root).as_posix()
+                raise ValidationError(f"{rel}: symlink is not allowed in git upstream")
+        for entry in current.iterdir():
+            if entry.is_dir():
+                continue
+            _collect_side_file(root, entry, disk_paths)
+    return disk_paths
 
 
 def _collect_side_files(root: Path) -> set[str]:
@@ -542,37 +618,11 @@ def _collect_side_files(root: Path) -> set[str]:
             continue
         if not side_dir.is_dir():
             raise ValidationError(f"{side}: expected directory in git upstream")
-        for dirpath, dirnames, _ in os.walk(side_dir, followlinks=False):
-            current = Path(dirpath)
-            for dirname in dirnames:
-                entry = current / dirname
-                if entry.is_symlink():
-                    rel = entry.relative_to(root).as_posix()
-                    raise ValidationError(
-                        f"{rel}: symlink is not allowed in git upstream"
-                    )
-            for entry in current.iterdir():
-                if entry.is_dir():
-                    continue
-                rel = entry.relative_to(root).as_posix()
-                if entry.is_symlink():
-                    raise ValidationError(
-                        f"{rel}: symlink is not allowed in git upstream"
-                    )
-                if not entry.is_file():
-                    raise ValidationError(
-                        f"{rel}: non-regular file is not allowed in git upstream"
-                    )
-                disk_paths.add(rel)
+        disk_paths |= _walk_side_dir(root, side_dir)
     return disk_paths
 
 
-def _verify_git_working_copy(root: Path, upstream_commit: str | None) -> dict[str,bytes]:
-    resolved_commit = _resolve_git_commit(root, upstream_commit)
-    raw_tree = _run_git(
-        root,
-        ["ls-tree", "-r", "-z", resolved_commit, "--", *SIDES],
-    )
+def _parse_tree_entries(raw_tree: bytes, resolved_commit: str) -> dict[str, str]:
     tree_entries: dict[str, str] = {}
     for record in raw_tree.split(b"\x00"):
         if not record:
@@ -585,8 +635,12 @@ def _verify_git_working_copy(root: Path, upstream_commit: str | None) -> dict[st
                 f"{rel_path}: unsupported git tree entry {mode} {obj_type} in {resolved_commit}"
             )
         tree_entries[rel_path] = obj_sha
+    return tree_entries
 
-    disk_paths = _collect_side_files(root)
+
+def _compare_tree_to_disk(
+    tree_entries: dict[str, str], disk_paths: set[str], resolved_commit: str
+) -> None:
     tree_paths = set(tree_entries)
     missing = sorted(tree_paths - disk_paths)
     if missing:
@@ -601,7 +655,11 @@ def _verify_git_working_copy(root: Path, upstream_commit: str | None) -> dict[st
             f"working copy has {len(extra)} unexpected file(s) not in commit {resolved_commit}: {preview}"
         )
 
-    snapshot = {}
+
+def _verify_tree_contents(
+    root: Path, tree_entries: dict[str, str], resolved_commit: str
+) -> dict[str, bytes]:
+    snapshot: dict[str, bytes] = {}
     for rel_path, expected_sha in sorted(tree_entries.items()):
         data = (root / rel_path).read_bytes()
         actual_sha = _git_blob_sha(data, hex_len=len(expected_sha))
@@ -609,10 +667,49 @@ def _verify_git_working_copy(root: Path, upstream_commit: str | None) -> dict[st
             raise ValidationError(
                 f"{rel_path}: working copy content differs from commit {resolved_commit}"
             )
-        if rel_path.endswith((".txt",".conf")):
+        if rel_path.endswith((".txt", ".conf")):
             spec_for_upstream_path(rel_path)
-            snapshot[rel_path]=data
+            snapshot[rel_path] = data
     return snapshot
+
+
+def _verify_git_working_copy(root: Path, upstream_commit: str | None) -> dict[str, bytes]:
+    resolved_commit = _resolve_git_commit(root, upstream_commit)
+    raw_tree = _run_git(
+        root,
+        ["ls-tree", "-r", "-z", resolved_commit, "--", *SIDES],
+    )
+    tree_entries = _parse_tree_entries(raw_tree, resolved_commit)
+    disk_paths = _collect_side_files(root)
+    _compare_tree_to_disk(tree_entries, disk_paths, resolved_commit)
+    return _verify_tree_contents(root, tree_entries, resolved_commit)
+
+
+def _validate_source_commit(is_git: bool, upstream_commit: str | None) -> None:
+    if not is_git and upstream_commit is not None and not _is_commit_sha(upstream_commit):
+        raise ValidationError(f"invalid upstream_commit {upstream_commit!r}")
+
+
+def _parse_source_files(
+    source_files: list[tuple[str, Path]],
+    *,
+    is_git: bool,
+    snapshot: dict[str, bytes],
+) -> tuple[dict[str, bytes], dict[str, ParsedRuleFile], list[str], list[RuleFileSpec]]:
+    raw_files: dict[str, bytes] = {}
+    parsed_files: dict[str, ParsedRuleFile] = {}
+    skipped_deprecated: list[str] = []
+    active_specs: list[RuleFileSpec] = []
+    for upstream_path, path in source_files:
+        raw = snapshot[upstream_path] if is_git else path.read_bytes()
+        parsed = parse_and_validate_file(raw, upstream_path=upstream_path)
+        raw_files[upstream_path] = raw
+        parsed_files[upstream_path] = parsed
+        if parsed.deprecated:
+            skipped_deprecated.append(upstream_path)
+        else:
+            active_specs.append(parsed.spec)
+    return raw_files, parsed_files, skipped_deprecated, active_specs
 
 
 def _load_and_validate_source(
@@ -631,29 +728,17 @@ def _load_and_validate_source(
     if not root.is_dir():
         raise ValidationError(f"source directory not found: {root}")
     is_git = _is_git_repo(root)
+    snapshot: dict[str, bytes] = {}
     if is_git:
         snapshot = _verify_git_working_copy(root, upstream_commit)
-    elif upstream_commit is not None and (
-        not isinstance(upstream_commit, str)
-        or not re.fullmatch(r"[0-9a-f]{40}", upstream_commit)
-    ):
-        raise ValidationError(f"invalid upstream_commit {upstream_commit!r}")
-
-    source_files = ([(name,root/name) for name in snapshot] if is_git
-                    else discover_upstream_files(root))
-    raw_files: dict[str, bytes] = {}
-    parsed_files: dict[str, ParsedRuleFile] = {}
-    skipped_deprecated: list[str] = []
-    active_specs: list[RuleFileSpec] = []
-    for upstream_path, path in source_files:
-        raw = snapshot[upstream_path] if is_git else path.read_bytes()
-        parsed = parse_and_validate_file(raw, upstream_path=upstream_path)
-        raw_files[upstream_path] = raw
-        parsed_files[upstream_path] = parsed
-        if parsed.deprecated:
-            skipped_deprecated.append(upstream_path)
-        else:
-            active_specs.append(parsed.spec)
+    _validate_source_commit(is_git, upstream_commit)
+    if is_git:
+        source_files = [(name, root / name) for name in snapshot]
+    else:
+        source_files = discover_upstream_files(root)
+    raw_files, parsed_files, skipped_deprecated, active_specs = _parse_source_files(
+        source_files, is_git=is_git, snapshot=snapshot
+    )
     if not active_specs:
         raise ValidationError(f"no active rule files found in {root}")
     if not is_git:
@@ -785,9 +870,7 @@ def _render_index(manifest: dict) -> str:
     files_meta = manifest["files"]
     counts = manifest["counts"]
     mrs_paths = sorted(path for path in files_meta if path.endswith(".mrs"))
-    txt_paths = sorted(
-        path for path in files_meta if path.startswith("mihomo/") and path.endswith(".txt")
-    )
+    txt_paths = sorted(path for path in files_meta if path.startswith("mihomo/") and path.endswith(".txt"))
     conf_paths = sorted(path for path in files_meta if path.startswith("sr/"))
     commit = manifest["upstream_commit"]
     commit_text = html.escape(commit) if commit is not None else "(not set)"
@@ -811,6 +894,7 @@ a {{ color: #0969da; }}
 code {{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }}
 table {{ border-collapse: collapse; width: 100%; margin-top: 1rem; }}
 th, td {{ border: 1px solid #d0d7de; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }}
+th, td:not(:first-child) {{ white-space: nowrap; overflow-wrap: normal; }}
 th {{ background: #f6f8fa; }}
 .meta {{ color: #57606a; }}
 .counts {{ padding-left: 1.25rem; }}
@@ -881,27 +965,22 @@ Manifest: <a href="manifest.json"><code>manifest.json</code></a></p>
 """
 
 
-def _verify_against_source(
-    out: Path,
-    manifest: dict,
-    files: dict[str, dict],
-    parsed_files: dict[str, ParsedRuleFile],
-    raw_files: dict[str, bytes],
-    skipped_deprecated: list[str],
-    *,
-    mihomo: str | None,
-) -> None:
+def _verify_skipped_deprecated(manifest: dict, skipped_deprecated: list[str]) -> None:
     if manifest.get("skipped_deprecated") != sorted(skipped_deprecated):
         raise ValidationError(
             "manifest.json: skipped_deprecated does not match upstream source"
         )
-    expected_by_output = {
+
+
+def _expected_outputs(parsed_files: dict[str, ParsedRuleFile]) -> dict[str, ParsedRuleFile]:
+    return {
         parsed.spec.output_path: parsed
         for parsed in parsed_files.values()
         if not parsed.deprecated
     }
-    actual_paths = set(files)
-    expected_paths = set(expected_by_output)
+
+
+def _compare_output_paths(actual_paths: set[str], expected_paths: set[str]) -> None:
     missing = sorted(expected_paths - actual_paths)
     if missing:
         raise ValidationError(
@@ -913,28 +992,54 @@ def _verify_against_source(
             f"output has {len(extra)} unexpected file(s) not in upstream: {', '.join(extra[:5])}"
         )
 
+
+def _verify_source_metadata(output_path: str, meta: dict, parsed: ParsedRuleFile) -> None:
+    spec = parsed.spec
+    if (
+        meta["upstream_path"] != spec.upstream_path
+        or meta["behavior"] != spec.behavior
+        or meta["format"] != spec.format
+        or meta["license"] != parsed.license
+        or meta["rule_count"] != parsed.rule_count
+    ):
+        raise ValidationError(
+            f"{output_path}: metadata does not match upstream {spec.upstream_path}"
+        )
+
+
+def _verify_output_sources(
+    out: Path,
+    expected_by_output: dict[str, ParsedRuleFile],
+    files: dict[str, dict],
+    raw_files: dict[str, bytes],
+) -> list[tuple[RuleFileSpec, Path, tuple[str, ...]]]:
     mrs_checks: list[tuple[RuleFileSpec, Path, tuple[str, ...]]] = []
     for output_path, parsed in sorted(expected_by_output.items()):
-        meta = files[output_path]
-        spec = parsed.spec
-        if (
-            meta["upstream_path"] != spec.upstream_path
-            or meta["behavior"] != spec.behavior
-            or meta["format"] != spec.format
-            or meta["license"] != parsed.license
-            or meta["rule_count"] != parsed.rule_count
-        ):
-            raise ValidationError(
-                f"{output_path}: metadata does not match upstream {spec.upstream_path}"
-            )
+        _verify_source_metadata(output_path, files[output_path], parsed)
         file_path = out / output_path
-        if spec.format == "mrs":
-            mrs_checks.append((spec, file_path, parsed.rows))
-        elif file_path.read_bytes() != raw_files[spec.upstream_path]:
+        if parsed.spec.format == "mrs":
+            mrs_checks.append((parsed.spec, file_path, parsed.rows))
+        elif file_path.read_bytes() != raw_files[parsed.spec.upstream_path]:
             raise ValidationError(
-                f"{output_path}: content differs from upstream {spec.upstream_path}"
+                f"{output_path}: content differs from upstream {parsed.spec.upstream_path}"
             )
+    return mrs_checks
 
+
+def _verify_against_source(
+    out: Path,
+    manifest: dict,
+    files: dict[str, dict],
+    parsed_files: dict[str, ParsedRuleFile],
+    raw_files: dict[str, bytes],
+    skipped_deprecated: list[str],
+    *,
+    mihomo: str | None,
+) -> None:
+    _verify_skipped_deprecated(manifest, skipped_deprecated)
+    expected_by_output = _expected_outputs(parsed_files)
+    _compare_output_paths(set(files), set(expected_by_output))
+    mrs_checks = _verify_output_sources(out, expected_by_output, files, raw_files)
     if mihomo is not None and mrs_checks:
         with tempfile.TemporaryDirectory(prefix=".verify-mrs-", dir=str(out.parent)) as tmp:
             work = Path(tmp)
@@ -976,30 +1081,40 @@ def _load_manifest(out: Path) -> dict:
     return manifest
 
 
+def _validate_manifest_identity(manifest: dict) -> None:
+    if manifest.get("upstream_repo") != UPSTREAM_REPO:
+        raise ValidationError("manifest.json: incorrect upstream_repo")
+    if manifest.get("builder_sha256") != _sha256_hex(Path(__file__).resolve().read_bytes()):
+        raise ValidationError("manifest.json: verify using the matching builder revision")
+
+
+def _validate_manifest_commit(manifest: dict, upstream_commit: str | None) -> str | None:
+    commit = manifest.get("upstream_commit", "")
+    if commit is not None and not _is_commit_sha(commit):
+        raise ValidationError("manifest.json: missing or invalid upstream_commit")
+    normalized_commit = None if upstream_commit == "" else upstream_commit
+    if normalized_commit is None:
+        return commit
+    if not _is_commit_sha(normalized_commit):
+        raise ValidationError(f"invalid upstream_commit {normalized_commit!r}")
+    if commit != normalized_commit:
+        raise ValidationError(
+            f"manifest.json: upstream_commit mismatch (expected {normalized_commit!r}, got {commit!r})"
+        )
+    return normalized_commit
+
+
 def _validate_manifest_provenance(
     manifest: dict,
     upstream_commit: str | None,
 ) -> str | None:
     """Validate repo, builder, commit, and mihomo version fields; return target commit."""
-    if manifest.get("upstream_repo") != UPSTREAM_REPO:
-        raise ValidationError("manifest.json: incorrect upstream_repo")
-    if manifest.get("builder_sha256") != _sha256_hex(Path(__file__).resolve().read_bytes()):
-        raise ValidationError("manifest.json: verify using the matching builder revision")
-    commit = manifest.get("upstream_commit", "")
-    if commit is not None and not _is_commit_sha(commit):
-        raise ValidationError("manifest.json: missing or invalid upstream_commit")
-    normalized_commit = None if upstream_commit == "" else upstream_commit
-    if normalized_commit is not None:
-        if not _is_commit_sha(normalized_commit):
-            raise ValidationError(f"invalid upstream_commit {normalized_commit!r}")
-        if commit != normalized_commit:
-            raise ValidationError(
-                f"manifest.json: upstream_commit mismatch (expected {normalized_commit!r}, got {commit!r})"
-            )
+    _validate_manifest_identity(manifest)
+    target_commit = _validate_manifest_commit(manifest, upstream_commit)
     version = manifest.get("mihomo_version")
     if not isinstance(version, str) or not version.strip():
         raise ValidationError("manifest.json: missing or invalid mihomo_version")
-    return normalized_commit if normalized_commit is not None else commit
+    return target_commit
 
 
 def _validate_manifest_tables(manifest: dict) -> tuple[dict[str, str], dict[str, dict]]:
@@ -1040,6 +1155,19 @@ def _resolve_source_tuple(
     return (is_git, raw_files, parsed_files, src_skipped)
 
 
+def _expected_counts(paths) -> dict[str, int]:
+    return {
+        "mihomo_mrs": sum(1 for path in paths if path.endswith(".mrs")),
+        "mihomo_txt": sum(
+            1
+            for path in paths
+            if path.startswith("mihomo/") and path.endswith(".txt")
+        ),
+        "sr_conf": sum(1 for path in paths if path.startswith("sr/")),
+        "total": len(paths),
+    }
+
+
 def _verify_manifest_counts(
     manifest: dict,
     expected_paths: set[str],
@@ -1047,28 +1175,21 @@ def _verify_manifest_counts(
     enforce_minimums: bool,
 ) -> None:
     """Validate manifest counts against listed files and minimum thresholds."""
-    mrs_count = sum(1 for path in expected_paths if path.endswith(".mrs"))
-    txt_count = sum(
-        1 for path in expected_paths if path.startswith("mihomo/") and path.endswith(".txt")
-    )
-    conf_count = sum(1 for path in expected_paths if path.startswith("sr/"))
-    expected_counts = {
-        "mihomo_mrs": mrs_count,
-        "mihomo_txt": txt_count,
-        "sr_conf": conf_count,
-        "total": len(expected_paths),
-    }
+    expected_counts = _expected_counts(expected_paths)
     if manifest.get("counts") != expected_counts:
         raise ValidationError(
             f"manifest.json: counts mismatch (expected {expected_counts}, "
             f"got {manifest.get('counts')!r})"
         )
     if enforce_minimums:
-        _validate_count_minimums(mrs_count, txt_count, conf_count)
+        _validate_count_minimums(
+            expected_counts["mihomo_mrs"],
+            expected_counts["mihomo_txt"],
+            expected_counts["sr_conf"],
+        )
 
 
-def _verify_file_metadata(path: str, meta: object, expected_sha: str) -> RuleFileSpec:
-    """Validate a single file entry in manifest.json and return its RuleFileSpec."""
+def _validate_published_path(path: str) -> None:
     pure_path = PurePosixPath(path)
     if (
         pure_path.is_absolute()
@@ -1076,19 +1197,32 @@ def _verify_file_metadata(path: str, meta: object, expected_sha: str) -> RuleFil
         or not path.startswith(("mihomo/", "sr/"))
     ):
         raise ValidationError(f"manifest.json: invalid published path {path!r}")
+
+
+def _validate_meta_shape(path: str, meta: object, expected_sha: str) -> None:
     if not isinstance(meta, dict) or set(meta) != _EXPECTED_META_KEYS:
         raise ValidationError(f"manifest.json: malformed metadata for {path}")
     if meta["sha256"] != expected_sha:
         raise ValidationError(f"manifest.json: conflicting sha256 for {path}")
-    spec = spec_for_upstream_path(meta["upstream_path"])
-    if (
-        spec.output_path != path
-        or spec.behavior != meta["behavior"]
-        or spec.format != meta["format"]
-        or type(meta["rule_count"]) is not int
-        or meta["rule_count"] <= 0
-    ):
+
+
+def _validate_spec_metadata(path: str, meta: dict, spec: RuleFileSpec) -> None:
+    if spec.output_path != path:
         raise ValidationError(f"manifest.json: inconsistent metadata for {path}")
+    if spec.behavior != meta["behavior"]:
+        raise ValidationError(f"manifest.json: inconsistent metadata for {path}")
+    if spec.format != meta["format"]:
+        raise ValidationError(f"manifest.json: inconsistent metadata for {path}")
+    if type(meta["rule_count"]) is not int or meta["rule_count"] <= 0:
+        raise ValidationError(f"manifest.json: inconsistent metadata for {path}")
+
+
+def _verify_file_metadata(path: str, meta: object, expected_sha: str) -> RuleFileSpec:
+    """Validate a single file entry in manifest.json and return its RuleFileSpec."""
+    _validate_published_path(path)
+    _validate_meta_shape(path, meta, expected_sha)
+    spec = spec_for_upstream_path(meta["upstream_path"])
+    _validate_spec_metadata(path, meta, spec)
     if meta["license"] not in ("AGPL-3.0", "CC BY-SA 2.0"):
         raise ValidationError(f"manifest.json: invalid license for {path}")
     return spec
@@ -1202,19 +1336,14 @@ def verify_dir(
     )
 
 
-def _populate_stage(
+def _compile_or_copy_outputs(
     stage: Path,
-    is_git: bool,
+    work: Path,
     source_files: list[tuple[str, Path]],
     parsed_files: dict[str, ParsedRuleFile],
     raw_files: dict[str, bytes],
-    skipped_deprecated: list[str],
     mihomo: str,
-    upstream_commit: str | None,
-) -> dict:
-    work = stage / "_work"
-    work.mkdir()
-    mihomo_version = _mihomo_version(mihomo)
+) -> None:
     for upstream_path, _ in source_files:
         parsed = parsed_files[upstream_path]
         if parsed.deprecated:
@@ -1233,8 +1362,30 @@ def _populate_stage(
         else:
             output_path.parent.mkdir(parents=True, exist_ok=True)
             output_path.write_bytes(raw_files[upstream_path])
-    shutil.rmtree(work)
 
+
+def _write_stage_outputs(
+    stage: Path,
+    source_files: list[tuple[str, Path]],
+    parsed_files: dict[str, ParsedRuleFile],
+    raw_files: dict[str, bytes],
+    mihomo: str,
+) -> str:
+    work = stage / "_work"
+    work.mkdir()
+    mihomo_version = _mihomo_version(mihomo)
+    _compile_or_copy_outputs(
+        stage, work, source_files, parsed_files, raw_files, mihomo
+    )
+    shutil.rmtree(work)
+    return mihomo_version
+
+
+def _collect_manifest_files(
+    stage: Path,
+    source_files: list[tuple[str, Path]],
+    parsed_files: dict[str, ParsedRuleFile],
+) -> tuple[dict[str, str], dict[str, dict]]:
     sha_map: dict[str, str] = {}
     files_manifest: dict[str, dict] = {}
     for upstream_path, _ in source_files:
@@ -1254,37 +1405,87 @@ def _populate_stage(
             "format": spec.format,
             "sha256": digest,
         }
-    counts = {
-        "mihomo_mrs": sum(1 for path in files_manifest if path.endswith(".mrs")),
-        "mihomo_txt": sum(
-            1 for path in files_manifest if path.startswith("mihomo/") and path.endswith(".txt")
-        ),
-        "sr_conf": sum(1 for path in files_manifest if path.startswith("sr/")),
-        "total": len(files_manifest),
-    }
+    return sha_map, files_manifest
+
+
+def _write_manifest(stage: Path, manifest: dict) -> None:
+    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    (stage / "manifest.json").write_bytes(manifest_bytes)
+    (stage / "index.html").write_text(_render_index(manifest), encoding="utf-8")
+    (stage / ".nojekyll").write_bytes(b"")
+
+
+def _populate_stage(
+    stage: Path,
+    is_git: bool,
+    source_files: list[tuple[str, Path]],
+    parsed_files: dict[str, ParsedRuleFile],
+    raw_files: dict[str, bytes],
+    skipped_deprecated: list[str],
+    mihomo: str,
+    upstream_commit: str | None,
+) -> dict:
+    mihomo_version = _write_stage_outputs(
+        stage, source_files, parsed_files, raw_files, mihomo
+    )
+    sha_map, files_manifest = _collect_manifest_files(
+        stage, source_files, parsed_files
+    )
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "upstream_repo": UPSTREAM_REPO,
         "upstream_commit": upstream_commit,
         "builder_sha256": _sha256_hex(Path(__file__).resolve().read_bytes()),
         "mihomo_version": mihomo_version,
-        "counts": counts,
+        "counts": _expected_counts(files_manifest),
         "skipped_deprecated": sorted(skipped_deprecated),
         "sha256": sha_map,
         "files": files_manifest,
     }
-    manifest_bytes = (
-        json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    ).encode("utf-8")
-    (stage / "manifest.json").write_bytes(manifest_bytes)
-    (stage / "index.html").write_text(_render_index(manifest), encoding="utf-8")
-    (stage / ".nojekyll").write_bytes(b"")
+    _write_manifest(stage, manifest)
     _verify_dir_impl(
         stage,
         upstream_commit=upstream_commit,
         preloaded_source=(is_git, raw_files, parsed_files, skipped_deprecated),
     )
     return manifest
+
+
+def _prepare_stage(out: Path) -> Path:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix=f".{out.name}.staging-", dir=str(out.parent)))
+
+
+def _backup_output(out: Path) -> Path | None:
+    if not out.exists():
+        return None
+    backup = out.parent / f".{out.name}.backup-{uuid.uuid4().hex}"
+    out.rename(backup)
+    return backup
+
+
+def _restore_backup(out: Path, backup: Path | None) -> None:
+    if backup is not None and backup.exists():
+        backup.rename(out)
+
+
+def _install_stage(stage: Path, out: Path, backup: Path | None) -> None:
+    try:
+        stage.rename(out)
+    except Exception:
+        _restore_backup(out, backup)
+        raise
+    if backup is not None and backup.exists():
+        shutil.rmtree(backup)
+
+
+def _cleanup_failed_build(
+    stage: Path, out: Path, backup: Path | None
+) -> None:
+    if stage.exists():
+        shutil.rmtree(stage, ignore_errors=True)
+    if backup is not None and backup.exists() and out.exists():
+        shutil.rmtree(backup, ignore_errors=True)
 
 
 def build_rules(
@@ -1296,20 +1497,16 @@ def build_rules(
 ) -> dict:
     if upstream_commit == "":
         upstream_commit = None
-    if upstream_commit is None and _is_git_repo(Path(source_dir)):
-        upstream_commit = _resolve_git_commit(Path(source_dir), None)
+    source = Path(source_dir)
+    if upstream_commit is None and _is_git_repo(source):
+        upstream_commit = _resolve_git_commit(source, None)
     is_git, source_files, raw_files, parsed_files, skipped_deprecated, _ = (
-        _load_and_validate_source(
-            Path(source_dir), upstream_commit=upstream_commit
-        )
+        _load_and_validate_source(source, upstream_commit=upstream_commit)
     )
-
     out = Path(out_dir).resolve()
     if out.exists() and not out.is_dir():
         raise ValidationError(f"output path exists and is not a directory: {out}")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    stage = Path(tempfile.mkdtemp(prefix=f".{out.name}.staging-", dir=str(out.parent)))
-    moved = False
+    stage = _prepare_stage(out)
     backup: Path | None = None
     try:
         manifest = _populate_stage(
@@ -1322,24 +1519,11 @@ def build_rules(
             mihomo,
             upstream_commit,
         )
-        if out.exists():
-            backup = out.parent / f".{out.name}.backup-{uuid.uuid4().hex}"
-            out.rename(backup)
-        try:
-            stage.rename(out)
-        except Exception:
-            if backup is not None and backup.exists():
-                backup.rename(out)
-            raise
-        moved = True
-        if backup is not None and backup.exists():
-            shutil.rmtree(backup)
+        backup = _backup_output(out)
+        _install_stage(stage, out, backup)
         return manifest
     finally:
-        if not moved and stage.exists():
-            shutil.rmtree(stage, ignore_errors=True)
-        if backup is not None and backup.exists() and out.exists():
-            shutil.rmtree(backup, ignore_errors=True)
+        _cleanup_failed_build(stage, out, backup)
 
 
 def main(argv: list[str] | None = None) -> int:

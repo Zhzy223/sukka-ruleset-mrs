@@ -93,7 +93,8 @@ jobs:
           python3 build_rules.py verify --out-dir dist --source-dir _upstream --upstream-commit "$UPSTREAM_COMMIT" --mihomo ./_mihomo/mihomo
           MANIFEST_SHA=$(sha256sum dist/manifest.json | awk '{print $1}')
           echo "manifest_sha256=$MANIFEST_SHA" >> "$GITHUB_OUTPUT"
-          echo "metadata=$(cd dist && python3 -c 'import hashlib,json,pathlib; print(json.dumps({p: hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() for p in ("LICENSE","NOTICE","index.html")}))')" >> "$GITHUB_OUTPUT"
+          METADATA=$(python3 workflow_verify.py metadata dist)
+          echo "metadata=$METADATA" >> "$GITHUB_OUTPUT"
 
       - name: Summarize changes to the published inventory
         continue-on-error: true
@@ -101,15 +102,7 @@ jobs:
           set -euo pipefail
           if git cat-file -e origin/gh-pages:manifest.json 2>/dev/null; then
             git show origin/gh-pages:manifest.json > previous.json
-            python3 - <<'PY'
-          import json
-          from pathlib import Path
-          old, new = [json.loads(Path(path).read_text()) for path in ("previous.json", "dist/manifest.json")]
-          for field in ("files", "skipped_deprecated"):
-              before, after = set(old[field]), set(new[field])
-              for action, paths in (("added", after-before), ("removed", before-after)):
-                  print(field, action, len(paths), json.dumps(sorted(paths)))
-          PY
+            python3 workflow_verify.py summarize previous.json dist/manifest.json
           fi
 
       - name: Compare snapshot and live site
@@ -167,94 +160,4 @@ jobs:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import concurrent.futures
-          import hashlib
-          import json
-          import os
-          import sys
-          import time
-          import urllib.request
-
-          BASE_URL = os.environ["PAGE_URL"].rstrip("/")
-          EXPECTED_MANIFEST_SHA = os.environ["EXPECTED_MANIFEST_SHA"]
-          ATTEMPTS = 12
-          DELAY_SECONDS = 5
-          MAX_WORKERS = 8
-
-
-          def fetch(path):
-              url = f"{BASE_URL}/{path}"
-              request = urllib.request.Request(
-                  url,
-                  headers={
-                      "User-Agent": "sukka-ruleset-mrs-smoke/1.0 (+https://github.com/Zhzy223/sukka-ruleset-mrs)",
-                      "Cache-Control": "no-cache",
-                  },
-              )
-              with urllib.request.urlopen(request, timeout=30) as response:
-                  if response.status != 200:
-                      raise RuntimeError(f"{url} returned HTTP {response.status}")
-                  return response.read()
-
-
-          def verify_file(path, expected_sha):
-              data = fetch(path)
-              actual_sha = hashlib.sha256(data).hexdigest()
-              if actual_sha != expected_sha:
-                  raise RuntimeError(
-                      f"sha256 mismatch (expected {expected_sha}, got {actual_sha})"
-                  )
-
-
-          def verify_all(expected):
-              errors = []
-              with concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-                  futures = {
-                      executor.submit(verify_file, path, expected_sha): path
-                      for path, expected_sha in expected.items()
-                  }
-                  for future in concurrent.futures.as_completed(futures):
-                      path = futures[future]
-                      try:
-                          future.result()
-                      except Exception as exc:
-                          errors.append(f"{path}: {exc}")
-              if errors:
-                  first_errors = "; ".join(sorted(errors)[:5])
-                  suffix = f" ... and {len(errors) - 5} more" if len(errors) > 5 else ""
-                  raise RuntimeError(first_errors + suffix)
-
-
-          for attempt in range(1, ATTEMPTS + 1):
-              try:
-                  manifest_data = fetch("manifest.json")
-                  actual_manifest_sha = hashlib.sha256(manifest_data).hexdigest()
-                  if actual_manifest_sha != EXPECTED_MANIFEST_SHA:
-                      raise RuntimeError(
-                          f"manifest.json sha256 mismatch (expected {EXPECTED_MANIFEST_SHA}, got {actual_manifest_sha})"
-                      )
-                  manifest = json.loads(manifest_data.decode("utf-8"))
-                  if manifest.get("schema_version") != 2:
-                      raise RuntimeError("manifest.json schema_version is not 2")
-                  expected = manifest.get("sha256")
-                  counts = manifest.get("counts")
-                  if (
-                      not isinstance(expected, dict)
-                      or not expected
-                      or not isinstance(counts, dict)
-                      or counts.get("total") != len(expected)
-                  ):
-                      raise RuntimeError(
-                          "manifest.json sha256 table is empty or inconsistent with counts.total"
-                      )
-                  verify_all(expected)
-                  verify_all(json.loads(os.environ["METADATA"]))
-                  print(f"Live smoke check passed on attempt {attempt}: manifest.json and {len(expected)} files match")
-                  break
-              except Exception as exc:
-                  print(f"Live smoke check attempt {attempt}/{ATTEMPTS} failed: {exc}", file=sys.stderr)
-                  if attempt == ATTEMPTS:
-                      raise
-                  time.sleep(DELAY_SECONDS)
-          PY
+          python3 workflow_verify.py verify-live

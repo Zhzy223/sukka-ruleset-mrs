@@ -73,3 +73,16 @@ class SiteTests(unittest.TestCase):
         (self.root / "NOTICE").unlink()
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             self.check()
+
+    def test_rejects_trailing_bytes_beyond_local_size(self):
+        def fetch(request, timeout):
+            from io import BytesIO
+            name = request.full_url.removeprefix("https://example.org/")
+            response = BytesIO((self.root / name).read_bytes() + b"x")
+            response.status = 200
+            response.geturl = lambda: request.full_url
+            return response
+
+        with patch("urllib.request.urlopen", fetch):
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                compare("https://example.org/", self.root)
