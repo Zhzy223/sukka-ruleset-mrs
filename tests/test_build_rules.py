@@ -324,7 +324,7 @@ def create_compact_fixture(fixture: Path) -> Path:
     }
     for name, rows in clash_non_ip_specials.items():
         write(f"Clash/non_ip/{name}", rule_file_bytes(f"Fixture {name}", rows))
-    for index in range(25):
+    for index in range(31):
         write(
             f"Clash/non_ip/nonip_{index:02d}.txt",
             rule_file_bytes(f"Fixture non_ip {index}", [f"DOMAIN,nonip-{index:02d}.example"]),
@@ -372,7 +372,7 @@ def create_compact_fixture(fixture: Path) -> Path:
     }
     for name, rows in list_non_ip_specials.items():
         write(f"List/non_ip/{name}", rule_file_bytes(f"Fixture list {name}", rows))
-    for index in range(25):
+    for index in range(32):
         write(
             f"List/non_ip/listnonip_{index:02d}.conf",
             rule_file_bytes(f"Fixture list non_ip {index}", [f"DOMAIN,listnonip-{index:02d}.example"]),
@@ -582,7 +582,7 @@ class CompactFixtureTests(BuildTestCase):
         build_rules.verify_dir(out)
         self.assertEqual(
             manifest["counts"],
-            {"mihomo_mrs": 12, "mihomo_txt": 50, "sr_conf": 60, "total": 122},
+            {"mihomo_mrs": 12, "mihomo_txt": 56, "sr_conf": 67, "total": 135},
         )
         self.assertEqual(manifest["skipped_deprecated"], SKIPPED_DEPRECATED)
 
@@ -618,7 +618,7 @@ class CompactFixtureTests(BuildTestCase):
         )
         licenses = Counter(meta["license"] for meta in manifest["files"].values())
         self.assertEqual(licenses["CC BY-SA 2.0"], 4)
-        self.assertEqual(licenses["AGPL-3.0"], 118)
+        self.assertEqual(licenses["AGPL-3.0"], 131)
 
 
 class VerifyDirectoryTests(BuildTestCase):
@@ -710,6 +710,33 @@ class VerifyDirectoryTests(BuildTestCase):
         extra.write_text("DOMAIN,example.com\n", encoding="utf-8")
         with self.assertRaisesRegex(build_rules.ValidationError, "unexpected extra files"):
             build_rules.verify_dir(dist)
+
+    def test_verify_rejects_single_missing_file_manifest(self):
+        base = self.built_dist()
+        cases = (
+            ("mihomo/domainset/apple_cdn.mrs", "mihomo_mrs"),
+            ("mihomo/non_ip/lan.txt", "mihomo_txt"),
+            ("sr/non_ip/direct.conf", "sr_conf"),
+        )
+        for index, (rel, count_key) in enumerate(cases):
+            with self.subTest(file=rel):
+                dist = self.case_dir / f"below-min-{index}"
+                shutil.copytree(base, dist)
+                (dist / rel).unlink()
+                manifest = json.loads((dist / "manifest.json").read_text(encoding="utf-8"))
+                del manifest["files"][rel]
+                del manifest["sha256"][rel]
+                manifest["counts"][count_key] -= 1
+                manifest["counts"]["total"] -= 1
+                (dist / "manifest.json").write_text(
+                    json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+                    encoding="utf-8",
+                )
+                (dist / "index.html").write_text(
+                    build_rules._render_index(manifest), encoding="utf-8"
+                )
+                with self.assertRaisesRegex(build_rules.ValidationError, "below minimum"):
+                    build_rules.verify_dir(dist)
 
 
 class ValidationRejectionTests(BuildTestCase):
@@ -843,6 +870,19 @@ class ValidationRejectionTests(BuildTestCase):
         destination.parent.mkdir(parents=True)
         destination.write_bytes(rule_file_bytes("Tiny", ["+.example.com"]))
         self.assert_rejected(fixture, r"below minimum")
+
+    def test_rejects_single_missing_file_from_baseline(self):
+        for index, rel in enumerate(
+            (
+                "Clash/domainset/apple_cdn.txt",
+                "Clash/non_ip/lan.txt",
+                "List/non_ip/direct.conf",
+            )
+        ):
+            with self.subTest(path=rel):
+                fixture = self.make_compact_fixture(f"missing-one-{index}")
+                (fixture / rel).unlink()
+                self.assert_rejected(fixture, r"below minimum")
 
 
 if __name__ == "__main__":

@@ -17,9 +17,9 @@ UPSTREAM_REPO = "https://github.com/SukkaLab/ruleset.skk.moe"
 SCHEMA_VERSION = 2
 SIDES = ("Clash", "List")
 LAYERS = ("domainset", "non_ip", "ip")
-MIN_MIHOMO_MRS = 10
-MIN_MIHOMO_TXT = 50
-MIN_SR_CONF = 60
+MIN_MIHOMO_MRS = 12
+MIN_MIHOMO_TXT = 56
+MIN_SR_CONF = 67
 
 DEPRECATED_TITLE = "# Sukka's Ruleset - Deprecated"
 TITLE_PREFIX = "# Sukka's Ruleset - "
@@ -419,22 +419,21 @@ def discover_upstream_files(source_dir: Path) -> list[tuple[str, Path]]:
     return discovered
 
 
+def _validate_count_minimums(mrs_count: int, txt_count: int, sr_count: int) -> None:
+    for label, count, minimum in (
+        ("mihomo .mrs", mrs_count, MIN_MIHOMO_MRS),
+        ("mihomo .txt", txt_count, MIN_MIHOMO_TXT),
+        ("sr .conf", sr_count, MIN_SR_CONF),
+    ):
+        if count < minimum:
+            raise ValidationError(f"{label} count {count} is below minimum {minimum}")
+
+
 def validate_minimum_counts(specs: list[RuleFileSpec]) -> None:
     mrs_count = sum(1 for spec in specs if spec.format == "mrs")
     txt_count = sum(1 for spec in specs if spec.format == "text")
     sr_count = sum(1 for spec in specs if spec.format == "conf")
-    if mrs_count < MIN_MIHOMO_MRS:
-        raise ValidationError(
-            f"mihomo .mrs count {mrs_count} is below minimum {MIN_MIHOMO_MRS}"
-        )
-    if txt_count < MIN_MIHOMO_TXT:
-        raise ValidationError(
-            f"mihomo .txt count {txt_count} is below minimum {MIN_MIHOMO_TXT}"
-        )
-    if sr_count < MIN_SR_CONF:
-        raise ValidationError(
-            f"sr .conf count {sr_count} is below minimum {MIN_SR_CONF}"
-        )
+    _validate_count_minimums(mrs_count, txt_count, sr_count)
 
 
 def _run_mihomo(command: list[str], *, timeout: int = 60) -> subprocess.CompletedProcess[str]:
@@ -688,6 +687,7 @@ def verify_dir(out_dir: Path | str) -> dict:
             f"manifest.json: counts mismatch (expected {expected_counts}, "
             f"got {manifest.get('counts')!r})"
         )
+    _validate_count_minimums(mrs_count, txt_count, conf_count)
 
     expected_meta_keys = {
         "bytes",
