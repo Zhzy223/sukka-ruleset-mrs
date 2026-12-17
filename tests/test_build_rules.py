@@ -544,6 +544,10 @@ class FullBuildTests(BuildTestCase):
         index_text = (dist / "index.html").read_text(encoding="utf-8")
         self.assertIn("<!DOCTYPE html>", index_text)
         self.assertIn("<title>sukka-ruleset-mrs</title>", index_text)
+        for anchor in ("mrs", "txt", "conf"):
+            self.assertIn(f'href="#{anchor}"', index_text)
+            self.assertEqual(index_text.count(f'id="{anchor}"'), 1)
+            self.assertIn(f'tabindex="0" aria-labelledby="{anchor}"', index_text)
         for needle in (
             "https://skk.moe",
             "https://github.com/SukkaW/Surge",

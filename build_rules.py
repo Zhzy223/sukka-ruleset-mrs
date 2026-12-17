@@ -572,11 +572,28 @@ th, td {{ border: 1px solid #d0d7de; padding: 0.4rem 0.6rem; text-align: left; v
 th {{ background: #f6f8fa; }}
 .meta {{ color: #57606a; }}
 .counts {{ padding-left: 1.25rem; }}
+main {{ overflow-wrap: anywhere; }}
+nav {{ display: flex; gap: 1rem; flex-wrap: wrap; }}
+.scroll {{ overflow-x: auto; }}
+.scroll table {{ min-width: 48rem; }}
+:focus-visible {{ outline: 3px solid currentColor; outline-offset: 2px; }}
+@media (max-width: 42rem) {{
+  body {{ padding: .75rem; }}
+  td:first-child {{ min-width: 14rem; }}
+}}
+@media (prefers-color-scheme: dark) {{
+  body {{ color: #e6edf3; background: #0d1117; }}
+  a {{ color: #79c0ff; }}
+  th {{ background: #161b22; }}
+  th, td {{ border-color: #484f58; }}
+  .meta {{ color: #b1bac4; }}
+}}
 </style>
 </head>
 <body>
 <main>
 <h1>sukka-ruleset-mrs</h1>
+<nav aria-label="Rule formats"><a href="#mrs">mihomo MRS</a><a href="#txt">mihomo text</a><a href="#conf">Shadowrocket / Surge</a></nav>
 <p>Unofficial mirror of active Clash and List rules from <a href="https://github.com/SukkaLab/ruleset.skk.moe">SukkaLab/ruleset.skk.moe</a>, maintained by <a href="https://skk.moe">Sukka</a>. Text files retain their headers. MRS entries link to the original data through the manifest’s upstream path and revision. <a href="https://github.com/SukkaW/Surge">Upstream project</a> · <a href="https://github.com/Zhzy223/sukka-ruleset-mrs">Build source</a></p>
 <p>Dual license: <code>AGPL-3.0</code> for code and general rule sets; <code>CC BY-SA 2.0</code> for the Mainland China CIDR data sets. See <a href="LICENSE">LICENSE</a>, <a href="NOTICE">NOTICE</a>, and each file header.</p>
 <p class="meta">Upstream commit: <code>{commit_text}</code><br>
@@ -589,27 +606,33 @@ Manifest: <a href="manifest.json"><code>manifest.json</code></a></p>
 <li>Total published rule files: <strong>{counts["total"]}</strong></li>
 <li>Skipped deprecated upstream files: <strong>{len(manifest["skipped_deprecated"])}</strong></li>
 </ul>
-<h2>mihomo .mrs</h2>
+<h2 id="mrs">mihomo .mrs</h2>
+<div class="scroll" role="region" tabindex="0" aria-labelledby="mrs">
 <table>
 {table_head}
 <tbody>
 {_render_table(mrs_paths, files_meta)}
 </tbody>
 </table>
-<h2>mihomo .txt</h2>
+</div>
+<h2 id="txt">mihomo .txt</h2>
+<div class="scroll" role="region" tabindex="0" aria-labelledby="txt">
 <table>
 {table_head}
 <tbody>
 {_render_table(txt_paths, files_meta)}
 </tbody>
 </table>
-<h2>Shadowrocket / Surge .conf</h2>
+</div>
+<h2 id="conf">Shadowrocket / Surge .conf</h2>
+<div class="scroll" role="region" tabindex="0" aria-labelledby="conf">
 <table>
 {table_head}
 <tbody>
 {_render_table(conf_paths, files_meta)}
 </tbody>
 </table>
+</div>
 </main>
 </body>
 </html>
