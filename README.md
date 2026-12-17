@@ -61,7 +61,7 @@ https://zhzy223.github.io/sukka-ruleset-mrs/mihomo/domainset/apple_cdn.mrs
 
 ### mihomo 快速开始
 
-以下示例依次使用域名拦截、非 IP 直连、IP 代理与中国大陆 IP 直连规则。请将 `[PROXY]` 替换为实际策略组名称；所有 IP 类规则均添加 `no-resolve`。
+请将 `[PROXY]` 替换为实际策略组名称。示例中的 `ai_ip` 不主动触发解析，`china_ip` 允许解析尚未取得 IP 的域名。若为后者也添加 `no-resolve`，这些域名可能落入后续代理规则。
 
 ```yaml
 rule-providers:
@@ -102,7 +102,7 @@ rules:
   - DOMAIN-SUFFIX,example.com,[PROXY]
   # ip（务必位于 domainset 与 non_ip 之后）
   - RULE-SET,ai_ip,[PROXY],no-resolve
-  - RULE-SET,china_ip,DIRECT,no-resolve
+  - RULE-SET,china_ip,DIRECT
   - MATCH,[PROXY]
 ```
 
@@ -125,7 +125,8 @@ FINAL,[PROXY]
 - GitHub Actions 按 UTC 计划 `15 */4 * * *` 每 4 小时从 <https://github.com/SukkaLab/ruleset.skk.moe> 同步。
 - 使用固定版本 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) `v1.19.35`，转换程序先通过 SHA-256 校验，再编译全部 12 份 `.mrs` 文件。
 - 每份 `.mrs` 均须解码并核对域名或网段覆盖范围。合并相邻网段或冗余子域后，解码条数可能少于输入条数。
-- 全部 135 份文件通过文件头、大小与语法检查后，才会原子部署到 GitHub Pages；随后并行执行线上 SHA-256 冒烟校验。
+- 构建程序检查每份规则的文件头、大小和语法。工作流先更新 `gh-pages` 分支，再部署 Pages。部署失败时，两者可能短暂不同步。下次同步会检查上次运行结果和线上清单，必要时重新部署。
+- 部署后逐一核对线上清单、全部活跃规则、首页、LICENSE 和 NOTICE 的 SHA-256。
 - 构建校验失败会阻止部署。上线校验失败会标记工作流失败，已部署的内容不会自动回滚。下次定时运行会重新构建，也可手动选择 `force_rebuild`。
 
 ## 许可与第三方归属

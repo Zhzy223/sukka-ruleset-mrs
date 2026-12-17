@@ -28,10 +28,12 @@ concurrency:
 
 jobs:
   build-and-publish:
+    timeout-minutes: 25
     runs-on: ubuntu-latest
     outputs:
       should_build: ${{ steps.check.outputs.should_build }}
       manifest_sha256: ${{ steps.build.outputs.manifest_sha256 }}
+      metadata: ${{ steps.build.outputs.metadata }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -117,6 +119,7 @@ jobs:
           python3 build_rules.py verify --out-dir dist
           MANIFEST_SHA=$(sha256sum dist/manifest.json | awk '{print $1}')
           echo "manifest_sha256=$MANIFEST_SHA" >> "$GITHUB_OUTPUT"
+          echo "metadata=$(cd dist && python3 -c 'import hashlib,json,pathlib; print(json.dumps({p: hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest() for p in ("LICENSE","NOTICE","index.html")}))')" >> "$GITHUB_OUTPUT"
 
       - name: Publish gh-pages branch
         if: steps.check.outputs.should_build == 'true'
@@ -160,6 +163,7 @@ jobs:
           path: dist
 
   deploy:
+    timeout-minutes: 20
     needs: build-and-publish
     if: needs.build-and-publish.outputs.should_build == 'true'
     runs-on: ubuntu-latest
@@ -174,6 +178,8 @@ jobs:
       - name: Verify live deployment
         env:
           EXPECTED_MANIFEST_SHA: ${{ needs.build-and-publish.outputs.manifest_sha256 }}
+          METADATA: ${{ needs.build-and-publish.outputs.metadata }}
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -185,7 +191,7 @@ jobs:
           import time
           import urllib.request
 
-          BASE_URL = "https://zhzy223.github.io/sukka-ruleset-mrs"
+          BASE_URL = os.environ["PAGE_URL"].rstrip("/")
           EXPECTED_MANIFEST_SHA = os.environ["EXPECTED_MANIFEST_SHA"]
           ATTEMPTS = 12
           DELAY_SECONDS = 5
@@ -258,6 +264,7 @@ jobs:
                           "manifest.json sha256 table is empty or inconsistent with counts.total"
                       )
                   verify_all(expected)
+                  verify_all(json.loads(os.environ["METADATA"]))
                   print(f"Live smoke check passed on attempt {attempt}: manifest.json and {len(expected)} files match")
                   break
               except Exception as exc:

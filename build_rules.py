@@ -365,6 +365,8 @@ def parse_and_validate_file(raw: bytes, *, upstream_path: str) -> ParsedRuleFile
     if len(bars) < 2:
         raise ValidationError(f"{upstream_path}: missing header bars")
     header_end = bars[1]
+    if any(line.strip() and not line.lstrip().startswith("#") for line in lines[:header_end]):
+        raise ValidationError(f"{upstream_path}: non-comment in header")
     if header_end >= len(lines) - 1:
         raise ValidationError(f"{upstream_path}: no rule rows")
 

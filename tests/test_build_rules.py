@@ -692,6 +692,21 @@ class VerifyDirectoryTests(BuildTestCase):
 
 
 class ValidationRejectionTests(BuildTestCase):
+    def test_rule_inside_header(self):
+        fixture = self.make_compact_fixture("header-rule")
+        path = fixture / "Clash/non_ip/lan.txt"
+        lines = path.read_text().splitlines(keepends=True)
+        lines.insert(1, "DOMAIN,example.org\n")
+        path.write_text("".join(lines))
+        self.assert_rejected(fixture, "non-comment in header")
+
+    def test_cidr_family(self):
+        for value, family in (("192.0.2.0/24", 4), ("2001:db8::/32", 6)):
+            with self.subTest(value=value):
+                build_rules.validate_cidr(value, version=family, label="test")
+                with self.assertRaisesRegex(build_rules.ValidationError, "expected IPv"):
+                    build_rules.validate_cidr(value, version=10-family, label="test")
+
     def test_invalid_combinations_and_ports(self):
         spec = build_rules.spec_for_upstream_path("List/non_ip/lan.conf")
         for row in ("AND,((DOMAIN,a.com)", "NOT,((UNKNOWN,a))",
