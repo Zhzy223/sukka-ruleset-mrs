@@ -1,0 +1,1375 @@
+{
+  "builder_sha256": "96e85c2553717b8124058b139b3000841537cdf032f78fbe089cbcd25c08dbee",
+  "counts": {
+    "mihomo_mrs": 12,
+    "mihomo_txt": 56,
+    "sr_conf": 67,
+    "total": 135
+  },
+  "files": {
+    "mihomo/domainset/apple_cdn.mrs": {
+      "behavior": "domain",
+      "bytes": 1587,
+      "format": "mrs",
+      "license": "AGPL-3.0",
+      "rule_count": 160,
+      "sha256": "c4764c0af9fa01f46156695b0fee81e584d823e154cb303d140a731f02d93392",
+      "upstream_path": "Clash/domainset/apple_cdn.txt"
+    },
+    "mihomo/domainset/cdn.mrs": {
+      "behavior": "domain",
+      "bytes": 42221,
+      "format": "mrs",
+      "license": "AGPL-3.0",
+      "rule_count": 4704,
+      "sha256": "44d09892da1bff856a6844c9778839b341385ff0b8d5643081a9c72e330da9e8",
+      "upstream_path": "Clash/domainset/cdn.txt"
+    },
+    "mihomo/domainset/clash_fake_ip_filter.mrs": {
+      "behavior": "domain",
+      "bytes": 270,
+      "format": "mrs",
+      "license": "AGPL-3.0",
+      "rule_count": 27,
+      "sha256": "79cf0575c5043acbb65ba937a2e81209452def6891ca4704334e4e0c3e399156",
+      "upstream_path": "Clash/domainset/clash_fake_ip_filter.txt"
+    },
+    "mihomo/domainset/download.mrs": {
+      "behavior": "domain",
+      "bytes": 20582,
+      "format": "mrs",
+      "license": "AGPL-3.0",
+      "rule_count": 1972,
+      "sha256": "f9ca94e69cc8f3578e55e3f94311ba9c3347fb9040d3a3b82028299523d62f70",
+      "upstream_path": "Clash/domainset/download.txt"
+    },
+    "mihomo/domainset/game-download.mrs": {
+      "behavior": "domain",
+      "bytes": 773,
+      "format": "mrs",
+      "license": "AGPL-3.0",
+      "rule_count": 53,
+      "sha256": "2067b160ae367dae0c8f9fc95365cbf6134b790d4f9d63b9c2e23c6c5897303b",
+      "upstream_path": "Clash/domainset/game-download.txt"
+    },
+    "mihomo/domainset/icloud_private_relay.mrs": {
+      "behavior": "domain",
+      "bytes": 166,
+      "format": "mrs",
+      "license": "AGPL-3.0",
+      "rule_count": 7,
+      "sha256": "fb0b2ff751887e71f3895501ce01f9b1f96ccf27d36ed3bb79fd940f636327a2",
+      "upstream_path": "Clash/domainset/icloud_private_relay.txt"
+    },
+    "mihomo/domainset/reject.mrs": {
+      "behavior": "domain",
+      "bytes": 1532562,
+      "format": "mrs",
+      "license": "AGPL-3.0",
+      "rule_count": 151572,
+      "sha256": "275bcf845beddab89c33c0c3a08f82091a4b1016ef27e9280e298c851e22e13d",
+      "upstream_path": "Clash/domainset/reject.txt"
+    },
+    "mihomo/domainset/reject_extra.mrs": {
+      "behavior": "domain",
+      "bytes": 3296962,
+      "format": "mrs",
+      "license": "AGPL-3.0",
+      "rule_count": 364097,
+      "sha256": "cf24b47769848565682b3661de29249dcda94f9ac91cfdc50fbea0cb13ff3b2b",
+      "upstream_path": "Clash/domainset/reject_extra.txt"
+    },
+    "mihomo/domainset/reject_phishing.mrs": {
+      "behavior": "domain",
+      "bytes": 1191500,
+      "format": "mrs",
+      "license": "AGPL-3.0",
+      "rule_count": 128984,
+      "sha256": "fd9aa8aece994baee03b36bafcc000b5b6eb7237a4fbec4641c86d2bdd77a492",
+      "upstream_path": "Clash/domainset/reject_phishing.txt"
+    },
+    "mihomo/domainset/speedtest.mrs": {
+      "behavior": "domain",
+      "bytes": 38865,
+      "format": "mrs",
+      "license": "AGPL-3.0",
+      "rule_count": 3570,
+      "sha256": "4c385e36def7e9438e12917c7f89182bf08031fcd1f3df65e0dce840529e7172",
+      "upstream_path": "Clash/domainset/speedtest.txt"
+    },
+    "mihomo/ip/ai.txt": {
+      "behavior": "classical",
+      "bytes": 31328,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 855,
+      "sha256": "b749dfd41e30e54e69e246e68922b824539ba2b4e6ae4d242ef2a095886757f8",
+      "upstream_path": "Clash/ip/ai.txt"
+    },
+    "mihomo/ip/apple_services.txt": {
+      "behavior": "classical",
+      "bytes": 814,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 11,
+      "sha256": "d0b84d31025e401ae95ad1a3a880f80ad3a38d2f1bc568a8b7f45f33ff92bb87",
+      "upstream_path": "Clash/ip/apple_services.txt"
+    },
+    "mihomo/ip/cdn.txt": {
+      "behavior": "classical",
+      "bytes": 571,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 4,
+      "sha256": "672f68ce05abedf511c6b0c1df061d4c5eda74e84ef82332a13cb617e441acbc",
+      "upstream_path": "Clash/ip/cdn.txt"
+    },
+    "mihomo/ip/china_ip.mrs": {
+      "behavior": "ipcidr",
+      "bytes": 16619,
+      "format": "mrs",
+      "license": "CC BY-SA 2.0",
+      "rule_count": 3855,
+      "sha256": "ea296e016208a1e06cf47be2e4dd9fa28b128c5d1cc7cd8b6e66c833681b15db",
+      "upstream_path": "Clash/ip/china_ip.txt"
+    },
+    "mihomo/ip/china_ip_ipv6.mrs": {
+      "behavior": "ipcidr",
+      "bytes": 5594,
+      "format": "mrs",
+      "license": "CC BY-SA 2.0",
+      "rule_count": 1293,
+      "sha256": "ee5eaca8039f1cb1c1daa7754e9327a80d823ce77e542c75b7cccc1e42492066",
+      "upstream_path": "Clash/ip/china_ip_ipv6.txt"
+    },
+    "mihomo/ip/domestic.txt": {
+      "behavior": "classical",
+      "bytes": 566,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 3,
+      "sha256": "e15e2f9dfb28db74a41fac84745b1cd726311131d9a54c2b3ff95db0e1110a77",
+      "upstream_path": "Clash/ip/domestic.txt"
+    },
+    "mihomo/ip/download.txt": {
+      "behavior": "classical",
+      "bytes": 894,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 12,
+      "sha256": "dd1c51d734086b24c3308f689687004d62dec62dee1355f80c50ae7fe9d0cb69",
+      "upstream_path": "Clash/ip/download.txt"
+    },
+    "mihomo/ip/lan.txt": {
+      "behavior": "classical",
+      "bytes": 693,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 12,
+      "sha256": "ffd194e4fc600069f9142e05a760bb39c2d1a51962b16544ca155d7b8e0ef658",
+      "upstream_path": "Clash/ip/lan.txt"
+    },
+    "mihomo/ip/neteasemusic.txt": {
+      "behavior": "classical",
+      "bytes": 1094,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 18,
+      "sha256": "24e5efe6876a25de125647b3ea799a0561df4fceef881e3c2156f475ceb45064",
+      "upstream_path": "Clash/ip/neteasemusic.txt"
+    },
+    "mihomo/ip/reject.txt": {
+      "behavior": "classical",
+      "bytes": 22320,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 781,
+      "sha256": "79496d681172d8937eff176781c26ef24ae86111ba33b3789f11982e2a086622",
+      "upstream_path": "Clash/ip/reject.txt"
+    },
+    "mihomo/ip/stream.txt": {
+      "behavior": "classical",
+      "bytes": 1884,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 20,
+      "sha256": "5513da732db3fdc162e41685c87d15a090d99514d08cd0359d76fe78f4c5eb0f",
+      "upstream_path": "Clash/ip/stream.txt"
+    },
+    "mihomo/ip/stream_biliintl.txt": {
+      "behavior": "classical",
+      "bytes": 422,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "3374bd8c037a5e97cf93540ea75e3b84afbf84d5be1e08c4529dd813af4313ce",
+      "upstream_path": "Clash/ip/stream_biliintl.txt"
+    },
+    "mihomo/ip/stream_eu.txt": {
+      "behavior": "classical",
+      "bytes": 454,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "ada9df385dcc759afbb4fa98092616dee5eec2eac55f27218a380ba9ea7bfdcc",
+      "upstream_path": "Clash/ip/stream_eu.txt"
+    },
+    "mihomo/ip/stream_hk.txt": {
+      "behavior": "classical",
+      "bytes": 516,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "a5dd25cb5bf6f063c216c31f813912134a70b752d24f803ff54a7974414364d3",
+      "upstream_path": "Clash/ip/stream_hk.txt"
+    },
+    "mihomo/ip/stream_jp.txt": {
+      "behavior": "classical",
+      "bytes": 515,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "30ce1477c8151051a3fee6356af13b7cb37bd2d9224e197b47452c716fb9178c",
+      "upstream_path": "Clash/ip/stream_jp.txt"
+    },
+    "mihomo/ip/stream_kr.txt": {
+      "behavior": "classical",
+      "bytes": 451,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "e97cd992d3e4a89604547d98bb7808a10dd2b7fd0c465a8d6468685f75af1e20",
+      "upstream_path": "Clash/ip/stream_kr.txt"
+    },
+    "mihomo/ip/stream_tw.txt": {
+      "behavior": "classical",
+      "bytes": 529,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "5a9627fd8e63b5f097c446dd3eecb10ec7e8c0a1a436561bb592befffc2cb85d",
+      "upstream_path": "Clash/ip/stream_tw.txt"
+    },
+    "mihomo/ip/stream_us.txt": {
+      "behavior": "classical",
+      "bytes": 590,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "337615a3dfae9ba055fdbe1fbd9cf7c785e3a2fec5520f48ecb6fb56f30517f6",
+      "upstream_path": "Clash/ip/stream_us.txt"
+    },
+    "mihomo/ip/telegram.txt": {
+      "behavior": "classical",
+      "bytes": 1116,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 15,
+      "sha256": "3c1ad41b409d0e7f1192bd9a2e6b5145592ce32fcf541a421aee28fed6d40abf",
+      "upstream_path": "Clash/ip/telegram.txt"
+    },
+    "mihomo/ip/telegram_asn.txt": {
+      "behavior": "classical",
+      "bytes": 685,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 6,
+      "sha256": "1c2a574b369dd7d7762e0c196983c9c45f2b666f17209474c46d0577aec4e298",
+      "upstream_path": "Clash/ip/telegram_asn.txt"
+    },
+    "mihomo/ip/teleproto.txt": {
+      "behavior": "classical",
+      "bytes": 1116,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 15,
+      "sha256": "3ed76634d0b6a4aeb7a9ed9d7d6a81bdfc8b34e4a6a65f61a562f18ddd920a94",
+      "upstream_path": "Clash/ip/teleproto.txt"
+    },
+    "mihomo/non_ip/ai.txt": {
+      "behavior": "classical",
+      "bytes": 2200,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 60,
+      "sha256": "108f79409ce07e312e00308c5e780c507bf91fd360f7f63bfc74ec37af792398",
+      "upstream_path": "Clash/non_ip/ai.txt"
+    },
+    "mihomo/non_ip/apple_cn.txt": {
+      "behavior": "classical",
+      "bytes": 826,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 10,
+      "sha256": "d3ff77f2cd869f4054f6d0aff4bc1c11c7715e5c28de4f0b8af05602b59c5370",
+      "upstream_path": "Clash/non_ip/apple_cn.txt"
+    },
+    "mihomo/non_ip/apple_intelligence.txt": {
+      "behavior": "classical",
+      "bytes": 631,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 6,
+      "sha256": "2fc8b47e9504682238dd197e4f99ad8aef6b1182e450febe991c4c9d527bff03",
+      "upstream_path": "Clash/non_ip/apple_intelligence.txt"
+    },
+    "mihomo/non_ip/apple_services.txt": {
+      "behavior": "classical",
+      "bytes": 1157,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 26,
+      "sha256": "b667482fb6d54a362d366f64c8cbc7156666e86a6c3d4e78ebd5d902bfd049a9",
+      "upstream_path": "Clash/non_ip/apple_services.txt"
+    },
+    "mihomo/non_ip/cdn.txt": {
+      "behavior": "classical",
+      "bytes": 3534,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 86,
+      "sha256": "1c2ed9e3409a11d783f9320d7a5e6036bf35ac9e4d74c7bc9722d6db4977cd7a",
+      "upstream_path": "Clash/non_ip/cdn.txt"
+    },
+    "mihomo/non_ip/cloudmounter.txt": {
+      "behavior": "classical",
+      "bytes": 432,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "b0f920488d2fae9c07690f21d82dbe00b9746b392860786b2df74092e83aba70",
+      "upstream_path": "Clash/non_ip/cloudmounter.txt"
+    },
+    "mihomo/non_ip/direct.txt": {
+      "behavior": "classical",
+      "bytes": 6279,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 219,
+      "sha256": "c5720abbbe3f61ca16036e1f167bd1370621e6db8bf16a3bcfddd22ee22a29c5",
+      "upstream_path": "Clash/non_ip/direct.txt"
+    },
+    "mihomo/non_ip/domestic.txt": {
+      "behavior": "classical",
+      "bytes": 22804,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 876,
+      "sha256": "231db75b132b800bfcbdb5e871e19fe0f7c2423808cfc9aa8c533b7b855d74c2",
+      "upstream_path": "Clash/non_ip/domestic.txt"
+    },
+    "mihomo/non_ip/domestic_cdn.txt": {
+      "behavior": "classical",
+      "bytes": 1839,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 47,
+      "sha256": "7c566cb41f41b51328e4586511f215e7436cefdc80b179c0ca20f92cd64b6f6a",
+      "upstream_path": "Clash/non_ip/domestic_cdn.txt"
+    },
+    "mihomo/non_ip/download.txt": {
+      "behavior": "classical",
+      "bytes": 832,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 10,
+      "sha256": "6dc4a07e3889b7d7d2c47b61d49bc32c49400615dfc1ee5b16f6ac85080fabe6",
+      "upstream_path": "Clash/non_ip/download.txt"
+    },
+    "mihomo/non_ip/gitlab.txt": {
+      "behavior": "classical",
+      "bytes": 521,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 2,
+      "sha256": "0f5ba318d801cc34116861818a933f73013c22a5a47ae76aac6b10615ccaf129",
+      "upstream_path": "Clash/non_ip/gitlab.txt"
+    },
+    "mihomo/non_ip/global.txt": {
+      "behavior": "classical",
+      "bytes": 33467,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 1278,
+      "sha256": "3cffdceca1e36f65d37619b1b47af4a9019424bd59c97ea8a408a4d38ee39376",
+      "upstream_path": "Clash/non_ip/global.txt"
+    },
+    "mihomo/non_ip/lan.txt": {
+      "behavior": "classical",
+      "bytes": 1868,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 50,
+      "sha256": "68963030d848916178bef6f392d611e307b38eae147bf5ab416f43ebe008922d",
+      "upstream_path": "Clash/non_ip/lan.txt"
+    },
+    "mihomo/non_ip/microsoft.txt": {
+      "behavior": "classical",
+      "bytes": 2714,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 84,
+      "sha256": "3de90401acbd7b9d4ea9cd4b81569ad719060530e7018a0ad5b4aa26d8341f76",
+      "upstream_path": "Clash/non_ip/microsoft.txt"
+    },
+    "mihomo/non_ip/microsoft_cdn.txt": {
+      "behavior": "classical",
+      "bytes": 2833,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 48,
+      "sha256": "5c57848548b04ed99b524e8dceb9e478f9250347d7422da423794ba1f9eb417d",
+      "upstream_path": "Clash/non_ip/microsoft_cdn.txt"
+    },
+    "mihomo/non_ip/my_direct.txt": {
+      "behavior": "classical",
+      "bytes": 475,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 3,
+      "sha256": "dc813f0b8171e8e5f395b8767ef182616f31b415dbc87513841c66606abb373f",
+      "upstream_path": "Clash/non_ip/my_direct.txt"
+    },
+    "mihomo/non_ip/my_git.txt": {
+      "behavior": "classical",
+      "bytes": 600,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 8,
+      "sha256": "064669df99847b37f45aeacb258e88b57fbca195ed88dbf04d448fa09febd242",
+      "upstream_path": "Clash/non_ip/my_git.txt"
+    },
+    "mihomo/non_ip/my_plus.txt": {
+      "behavior": "classical",
+      "bytes": 857,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 16,
+      "sha256": "f3b41cfe916ca14ff2b06bca6de27f709078d6172ec7680598c2a16f18788278",
+      "upstream_path": "Clash/non_ip/my_plus.txt"
+    },
+    "mihomo/non_ip/my_proxy.txt": {
+      "behavior": "classical",
+      "bytes": 824,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 17,
+      "sha256": "5968b792ece8492b1902806550fd07465c05c73e5382a4dbb0934bbfada3cfd7",
+      "upstream_path": "Clash/non_ip/my_proxy.txt"
+    },
+    "mihomo/non_ip/my_reject.txt": {
+      "behavior": "classical",
+      "bytes": 2066,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 55,
+      "sha256": "f64697781bdd8240b07487ce26ca0accab70b7bd0d64a41d16f34e0cad375489",
+      "upstream_path": "Clash/non_ip/my_reject.txt"
+    },
+    "mihomo/non_ip/my_tw.txt": {
+      "behavior": "classical",
+      "bytes": 712,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 13,
+      "sha256": "2e2086c9785bcfc85aeca04d178812b2482cf948d489e13a2f074d6314d4b666",
+      "upstream_path": "Clash/non_ip/my_tw.txt"
+    },
+    "mihomo/non_ip/my_us.txt": {
+      "behavior": "classical",
+      "bytes": 547,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 7,
+      "sha256": "42cf8aba4e1f14a852d2415cf4cb0c58aadf69172b89c0a5a99ec92cf3ef7810",
+      "upstream_path": "Clash/non_ip/my_us.txt"
+    },
+    "mihomo/non_ip/neteasemusic.txt": {
+      "behavior": "classical",
+      "bytes": 526,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 3,
+      "sha256": "c74c688d5da438d518f479ad641a43a39066478388de86158b92ab6e82e150dd",
+      "upstream_path": "Clash/non_ip/neteasemusic.txt"
+    },
+    "mihomo/non_ip/reject-drop.txt": {
+      "behavior": "classical",
+      "bytes": 1439,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 32,
+      "sha256": "adf0b9008856ac23a4d32c7d6c49fe7af08e597da268de9175da0b2ef067c5f3",
+      "upstream_path": "Clash/non_ip/reject-drop.txt"
+    },
+    "mihomo/non_ip/reject-no-drop.txt": {
+      "behavior": "classical",
+      "bytes": 2048,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 51,
+      "sha256": "ac359fc942ab1eab21c9751c1f212a3cd7eb27ad65c32d4394e7c1e851ab6148",
+      "upstream_path": "Clash/non_ip/reject-no-drop.txt"
+    },
+    "mihomo/non_ip/reject-url-regex.txt": {
+      "behavior": "classical",
+      "bytes": 608,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "e0116d49d8cdc927782ff0a2de1fe4b85d697798c1fac75a0ac9a20d1c0ea910",
+      "upstream_path": "Clash/non_ip/reject-url-regex.txt"
+    },
+    "mihomo/non_ip/reject.txt": {
+      "behavior": "classical",
+      "bytes": 13710,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 375,
+      "sha256": "311f9ddd227e92f4daf7416e7f1c55b6a2ce76b4a7f9d20f16815d9cfa1f2c35",
+      "upstream_path": "Clash/non_ip/reject.txt"
+    },
+    "mihomo/non_ip/sogouinput.txt": {
+      "behavior": "classical",
+      "bytes": 812,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 13,
+      "sha256": "590c21f4574db0cc1e1c934f9ad25175c8491179dcd0241eae8e076761741be4",
+      "upstream_path": "Clash/non_ip/sogouinput.txt"
+    },
+    "mihomo/non_ip/stream.txt": {
+      "behavior": "classical",
+      "bytes": 9541,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 290,
+      "sha256": "1e51fd1d4d85a88f9b6c734e931ec0b2618187e5c8ba566147462e2b1204a304",
+      "upstream_path": "Clash/non_ip/stream.txt"
+    },
+    "mihomo/non_ip/stream_biliintl.txt": {
+      "behavior": "classical",
+      "bytes": 616,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 7,
+      "sha256": "a1a01421c7a697b9bc545d058171139daadfa58554d86c164f97fa5f1a92e34c",
+      "upstream_path": "Clash/non_ip/stream_biliintl.txt"
+    },
+    "mihomo/non_ip/stream_eu.txt": {
+      "behavior": "classical",
+      "bytes": 657,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 9,
+      "sha256": "25b9c778f9da40fefa28c44f965ce19e2439cc53e1fa30cf77e82d7f78a379db",
+      "upstream_path": "Clash/non_ip/stream_eu.txt"
+    },
+    "mihomo/non_ip/stream_hk.txt": {
+      "behavior": "classical",
+      "bytes": 1525,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 35,
+      "sha256": "994312995f0e54d63e51ad7b7e64f4e9a0ee8c4c1af4f5d6bf401ef47a12607e",
+      "upstream_path": "Clash/non_ip/stream_hk.txt"
+    },
+    "mihomo/non_ip/stream_jp.txt": {
+      "behavior": "classical",
+      "bytes": 1180,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 26,
+      "sha256": "fbf96e995ec2ef3090fe8166245e7a9578f3a96cd13058e822e6e5f263b19179",
+      "upstream_path": "Clash/non_ip/stream_jp.txt"
+    },
+    "mihomo/non_ip/stream_kr.txt": {
+      "behavior": "classical",
+      "bytes": 506,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 3,
+      "sha256": "ce71fd8529783bc13c36d7fa3335aaed56c153f027b35861a451a423337dbb43",
+      "upstream_path": "Clash/non_ip/stream_kr.txt"
+    },
+    "mihomo/non_ip/stream_tw.txt": {
+      "behavior": "classical",
+      "bytes": 1527,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 35,
+      "sha256": "f052dc9ce25821916ef579a275dabb9d47c33385bf15323025d5f9f8eda13d78",
+      "upstream_path": "Clash/non_ip/stream_tw.txt"
+    },
+    "mihomo/non_ip/stream_us.txt": {
+      "behavior": "classical",
+      "bytes": 1680,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 41,
+      "sha256": "fc72fe3a5eb5c75cdf4440c8122e8eb422aefc9ea29ed6c2858adcf114f84836",
+      "upstream_path": "Clash/non_ip/stream_us.txt"
+    },
+    "mihomo/non_ip/telegram.txt": {
+      "behavior": "classical",
+      "bytes": 834,
+      "format": "text",
+      "license": "AGPL-3.0",
+      "rule_count": 15,
+      "sha256": "c9a9f62feb3215ac8d3583d4d0666ae3000474fdc0a404b4208d643c0a1724ff",
+      "upstream_path": "Clash/non_ip/telegram.txt"
+    },
+    "sr/domainset/apple_cdn.conf": {
+      "behavior": "domain-set",
+      "bytes": 4628,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 160,
+      "sha256": "8f3cf3dd85ffd66f0bad07f73bd105ea7f499d5fd2773538beaae399e76a3641",
+      "upstream_path": "List/domainset/apple_cdn.conf"
+    },
+    "sr/domainset/cdn.conf": {
+      "behavior": "domain-set",
+      "bytes": 90269,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 4704,
+      "sha256": "bcf2caac2ff73794e5e3e1fab48657281cf15620d6ecd4f6e856b06a5118986c",
+      "upstream_path": "List/domainset/cdn.conf"
+    },
+    "sr/domainset/download.conf": {
+      "behavior": "domain-set",
+      "bytes": 45734,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 1972,
+      "sha256": "ed66d3d951ab9294b0a29ebf6af7a0034d7362353b4acfd0ea870155c3e1dd14",
+      "upstream_path": "List/domainset/download.conf"
+    },
+    "sr/domainset/game-download.conf": {
+      "behavior": "domain-set",
+      "bytes": 1892,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 53,
+      "sha256": "fcb468fdb736d3a053b1d594bac8c8688fe694d177df7996b05c8f9bdfdc9713",
+      "upstream_path": "List/domainset/game-download.conf"
+    },
+    "sr/domainset/icloud_private_relay.conf": {
+      "behavior": "domain-set",
+      "bytes": 611,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 7,
+      "sha256": "39c16f98f7866a2bb1c79703b67fc843484787076cc26aab2fba67843d0cad42",
+      "upstream_path": "List/domainset/icloud_private_relay.conf"
+    },
+    "sr/domainset/reject.conf": {
+      "behavior": "domain-set",
+      "bytes": 3417451,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 151572,
+      "sha256": "46dffe7aade5395341382f6acd898724a2dc290af9ee99782cd68fbda9872a4d",
+      "upstream_path": "List/domainset/reject.conf"
+    },
+    "sr/domainset/reject_extra.conf": {
+      "behavior": "domain-set",
+      "bytes": 7229389,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 364097,
+      "sha256": "9ecaf1d324243533342e5343b72b51305d4966179b4106b8c5f7b04f88919aa1",
+      "upstream_path": "List/domainset/reject_extra.conf"
+    },
+    "sr/domainset/reject_phishing.conf": {
+      "behavior": "domain-set",
+      "bytes": 2748101,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 128984,
+      "sha256": "09417d5ea42c29b31bdb2e0504ff3865471b9256de6c57e03206fc88fd7a944e",
+      "upstream_path": "List/domainset/reject_phishing.conf"
+    },
+    "sr/domainset/speedtest.conf": {
+      "behavior": "domain-set",
+      "bytes": 91907,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 3570,
+      "sha256": "191390e66c0dea3726aa29cd2877632af878f311568a19f0b1212f376bcf2fbc",
+      "upstream_path": "List/domainset/speedtest.conf"
+    },
+    "sr/ip/ai.conf": {
+      "behavior": "rule-set",
+      "bytes": 31328,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 855,
+      "sha256": "b749dfd41e30e54e69e246e68922b824539ba2b4e6ae4d242ef2a095886757f8",
+      "upstream_path": "List/ip/ai.conf"
+    },
+    "sr/ip/apple_services.conf": {
+      "behavior": "rule-set",
+      "bytes": 814,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 11,
+      "sha256": "d0b84d31025e401ae95ad1a3a880f80ad3a38d2f1bc568a8b7f45f33ff92bb87",
+      "upstream_path": "List/ip/apple_services.conf"
+    },
+    "sr/ip/cdn.conf": {
+      "behavior": "rule-set",
+      "bytes": 571,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 4,
+      "sha256": "672f68ce05abedf511c6b0c1df061d4c5eda74e84ef82332a13cb617e441acbc",
+      "upstream_path": "List/ip/cdn.conf"
+    },
+    "sr/ip/china_ip.conf": {
+      "behavior": "rule-set",
+      "bytes": 91273,
+      "format": "conf",
+      "license": "CC BY-SA 2.0",
+      "rule_count": 3856,
+      "sha256": "181b7e0d2b79085b06ff1bcf72123b8ce613b46e0910eb4609187bc826aaf4c8",
+      "upstream_path": "List/ip/china_ip.conf"
+    },
+    "sr/ip/china_ip_ipv6.conf": {
+      "behavior": "rule-set",
+      "bytes": 35125,
+      "format": "conf",
+      "license": "CC BY-SA 2.0",
+      "rule_count": 1294,
+      "sha256": "07eee9d3a2b0144bac3033575e3020bde4f3771d6dc093151ec0a0f166c343b7",
+      "upstream_path": "List/ip/china_ip_ipv6.conf"
+    },
+    "sr/ip/domestic.conf": {
+      "behavior": "rule-set",
+      "bytes": 566,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 3,
+      "sha256": "e15e2f9dfb28db74a41fac84745b1cd726311131d9a54c2b3ff95db0e1110a77",
+      "upstream_path": "List/ip/domestic.conf"
+    },
+    "sr/ip/download.conf": {
+      "behavior": "rule-set",
+      "bytes": 894,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 12,
+      "sha256": "dd1c51d734086b24c3308f689687004d62dec62dee1355f80c50ae7fe9d0cb69",
+      "upstream_path": "List/ip/download.conf"
+    },
+    "sr/ip/lan.conf": {
+      "behavior": "rule-set",
+      "bytes": 693,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 12,
+      "sha256": "ffd194e4fc600069f9142e05a760bb39c2d1a51962b16544ca155d7b8e0ef658",
+      "upstream_path": "List/ip/lan.conf"
+    },
+    "sr/ip/neteasemusic.conf": {
+      "behavior": "rule-set",
+      "bytes": 1094,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 18,
+      "sha256": "24e5efe6876a25de125647b3ea799a0561df4fceef881e3c2156f475ceb45064",
+      "upstream_path": "List/ip/neteasemusic.conf"
+    },
+    "sr/ip/reject.conf": {
+      "behavior": "rule-set",
+      "bytes": 22320,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 781,
+      "sha256": "79496d681172d8937eff176781c26ef24ae86111ba33b3789f11982e2a086622",
+      "upstream_path": "List/ip/reject.conf"
+    },
+    "sr/ip/stream.conf": {
+      "behavior": "rule-set",
+      "bytes": 1884,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 20,
+      "sha256": "5513da732db3fdc162e41685c87d15a090d99514d08cd0359d76fe78f4c5eb0f",
+      "upstream_path": "List/ip/stream.conf"
+    },
+    "sr/ip/stream_biliintl.conf": {
+      "behavior": "rule-set",
+      "bytes": 422,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "3374bd8c037a5e97cf93540ea75e3b84afbf84d5be1e08c4529dd813af4313ce",
+      "upstream_path": "List/ip/stream_biliintl.conf"
+    },
+    "sr/ip/stream_eu.conf": {
+      "behavior": "rule-set",
+      "bytes": 454,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "ada9df385dcc759afbb4fa98092616dee5eec2eac55f27218a380ba9ea7bfdcc",
+      "upstream_path": "List/ip/stream_eu.conf"
+    },
+    "sr/ip/stream_hk.conf": {
+      "behavior": "rule-set",
+      "bytes": 516,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "a5dd25cb5bf6f063c216c31f813912134a70b752d24f803ff54a7974414364d3",
+      "upstream_path": "List/ip/stream_hk.conf"
+    },
+    "sr/ip/stream_jp.conf": {
+      "behavior": "rule-set",
+      "bytes": 515,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "30ce1477c8151051a3fee6356af13b7cb37bd2d9224e197b47452c716fb9178c",
+      "upstream_path": "List/ip/stream_jp.conf"
+    },
+    "sr/ip/stream_kr.conf": {
+      "behavior": "rule-set",
+      "bytes": 451,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "e97cd992d3e4a89604547d98bb7808a10dd2b7fd0c465a8d6468685f75af1e20",
+      "upstream_path": "List/ip/stream_kr.conf"
+    },
+    "sr/ip/stream_tw.conf": {
+      "behavior": "rule-set",
+      "bytes": 529,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "5a9627fd8e63b5f097c446dd3eecb10ec7e8c0a1a436561bb592befffc2cb85d",
+      "upstream_path": "List/ip/stream_tw.conf"
+    },
+    "sr/ip/stream_us.conf": {
+      "behavior": "rule-set",
+      "bytes": 590,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 1,
+      "sha256": "337615a3dfae9ba055fdbe1fbd9cf7c785e3a2fec5520f48ecb6fb56f30517f6",
+      "upstream_path": "List/ip/stream_us.conf"
+    },
+    "sr/ip/telegram.conf": {
+      "behavior": "rule-set",
+      "bytes": 1116,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 15,
+      "sha256": "3c1ad41b409d0e7f1192bd9a2e6b5145592ce32fcf541a421aee28fed6d40abf",
+      "upstream_path": "List/ip/telegram.conf"
+    },
+    "sr/ip/telegram_asn.conf": {
+      "behavior": "rule-set",
+      "bytes": 685,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 6,
+      "sha256": "1c2a574b369dd7d7762e0c196983c9c45f2b666f17209474c46d0577aec4e298",
+      "upstream_path": "List/ip/telegram_asn.conf"
+    },
+    "sr/ip/teleproto.conf": {
+      "behavior": "rule-set",
+      "bytes": 1116,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 15,
+      "sha256": "3ed76634d0b6a4aeb7a9ed9d7d6a81bdfc8b34e4a6a65f61a562f18ddd920a94",
+      "upstream_path": "List/ip/teleproto.conf"
+    },
+    "sr/non_ip/ai.conf": {
+      "behavior": "rule-set",
+      "bytes": 2276,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 61,
+      "sha256": "235c63db85c703a8d9ba0296d0cdd25a6d9cec536a28205d1e10d4f30d2fd8f9",
+      "upstream_path": "List/non_ip/ai.conf"
+    },
+    "sr/non_ip/apple_cn.conf": {
+      "behavior": "rule-set",
+      "bytes": 826,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 10,
+      "sha256": "d3ff77f2cd869f4054f6d0aff4bc1c11c7715e5c28de4f0b8af05602b59c5370",
+      "upstream_path": "List/non_ip/apple_cn.conf"
+    },
+    "sr/non_ip/apple_intelligence.conf": {
+      "behavior": "rule-set",
+      "bytes": 631,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 6,
+      "sha256": "2fc8b47e9504682238dd197e4f99ad8aef6b1182e450febe991c4c9d527bff03",
+      "upstream_path": "List/non_ip/apple_intelligence.conf"
+    },
+    "sr/non_ip/apple_services.conf": {
+      "behavior": "rule-set",
+      "bytes": 1157,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 26,
+      "sha256": "b667482fb6d54a362d366f64c8cbc7156666e86a6c3d4e78ebd5d902bfd049a9",
+      "upstream_path": "List/non_ip/apple_services.conf"
+    },
+    "sr/non_ip/cdn.conf": {
+      "behavior": "rule-set",
+      "bytes": 3534,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 86,
+      "sha256": "1c2ed9e3409a11d783f9320d7a5e6036bf35ac9e4d74c7bc9722d6db4977cd7a",
+      "upstream_path": "List/non_ip/cdn.conf"
+    },
+    "sr/non_ip/cloudmounter.conf": {
+      "behavior": "rule-set",
+      "bytes": 3677,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 53,
+      "sha256": "3e0d5c0668535d923cb6d05c6d9340e7f8b81fac1052d6810646969049b53525",
+      "upstream_path": "List/non_ip/cloudmounter.conf"
+    },
+    "sr/non_ip/direct.conf": {
+      "behavior": "rule-set",
+      "bytes": 6317,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 220,
+      "sha256": "4011fbeaae88692b9e54cc53ff7aa3c2f03fd22feba9ffb8aaf96f713c99aff9",
+      "upstream_path": "List/non_ip/direct.conf"
+    },
+    "sr/non_ip/domestic.conf": {
+      "behavior": "rule-set",
+      "bytes": 22904,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 879,
+      "sha256": "2db55c064ee39f3dbde572d995939efb75e75444a8a8318618318d52747c709d",
+      "upstream_path": "List/non_ip/domestic.conf"
+    },
+    "sr/non_ip/domestic_cdn.conf": {
+      "behavior": "rule-set",
+      "bytes": 1839,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 47,
+      "sha256": "7c566cb41f41b51328e4586511f215e7436cefdc80b179c0ca20f92cd64b6f6a",
+      "upstream_path": "List/non_ip/domestic_cdn.conf"
+    },
+    "sr/non_ip/download.conf": {
+      "behavior": "rule-set",
+      "bytes": 874,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 11,
+      "sha256": "4e34576e81852d50ea93bf03b82cbf0fdb9a5ff8b665e01a316db10a11c8c970",
+      "upstream_path": "List/non_ip/download.conf"
+    },
+    "sr/non_ip/gitlab.conf": {
+      "behavior": "rule-set",
+      "bytes": 521,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 2,
+      "sha256": "0f5ba318d801cc34116861818a933f73013c22a5a47ae76aac6b10615ccaf129",
+      "upstream_path": "List/non_ip/gitlab.conf"
+    },
+    "sr/non_ip/global.conf": {
+      "behavior": "rule-set",
+      "bytes": 33484,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 1279,
+      "sha256": "3dabca55e62d6388ccd5a84d095d35ec05faf12e95446c3f38389307de350ad3",
+      "upstream_path": "List/non_ip/global.conf"
+    },
+    "sr/non_ip/lan.conf": {
+      "behavior": "rule-set",
+      "bytes": 1868,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 50,
+      "sha256": "68963030d848916178bef6f392d611e307b38eae147bf5ab416f43ebe008922d",
+      "upstream_path": "List/non_ip/lan.conf"
+    },
+    "sr/non_ip/microsoft.conf": {
+      "behavior": "rule-set",
+      "bytes": 2714,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 84,
+      "sha256": "3de90401acbd7b9d4ea9cd4b81569ad719060530e7018a0ad5b4aa26d8341f76",
+      "upstream_path": "List/non_ip/microsoft.conf"
+    },
+    "sr/non_ip/microsoft_cdn.conf": {
+      "behavior": "rule-set",
+      "bytes": 2922,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 50,
+      "sha256": "94aa601efac152425b7a7cbaed893dd5d8383a34464b88937b1d0a788fa72627",
+      "upstream_path": "List/non_ip/microsoft_cdn.conf"
+    },
+    "sr/non_ip/my_direct.conf": {
+      "behavior": "rule-set",
+      "bytes": 475,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 3,
+      "sha256": "dc813f0b8171e8e5f395b8767ef182616f31b415dbc87513841c66606abb373f",
+      "upstream_path": "List/non_ip/my_direct.conf"
+    },
+    "sr/non_ip/my_git.conf": {
+      "behavior": "rule-set",
+      "bytes": 600,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 8,
+      "sha256": "064669df99847b37f45aeacb258e88b57fbca195ed88dbf04d448fa09febd242",
+      "upstream_path": "List/non_ip/my_git.conf"
+    },
+    "sr/non_ip/my_plus.conf": {
+      "behavior": "rule-set",
+      "bytes": 857,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 16,
+      "sha256": "f3b41cfe916ca14ff2b06bca6de27f709078d6172ec7680598c2a16f18788278",
+      "upstream_path": "List/non_ip/my_plus.conf"
+    },
+    "sr/non_ip/my_proxy.conf": {
+      "behavior": "rule-set",
+      "bytes": 824,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 17,
+      "sha256": "5968b792ece8492b1902806550fd07465c05c73e5382a4dbb0934bbfada3cfd7",
+      "upstream_path": "List/non_ip/my_proxy.conf"
+    },
+    "sr/non_ip/my_reject.conf": {
+      "behavior": "rule-set",
+      "bytes": 2125,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 56,
+      "sha256": "01c21c22cf5c7089ffe17163862f61c4345322b6b260ce70a00122085c48334a",
+      "upstream_path": "List/non_ip/my_reject.conf"
+    },
+    "sr/non_ip/my_tw.conf": {
+      "behavior": "rule-set",
+      "bytes": 712,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 13,
+      "sha256": "2e2086c9785bcfc85aeca04d178812b2482cf948d489e13a2f074d6314d4b666",
+      "upstream_path": "List/non_ip/my_tw.conf"
+    },
+    "sr/non_ip/my_us.conf": {
+      "behavior": "rule-set",
+      "bytes": 547,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 7,
+      "sha256": "42cf8aba4e1f14a852d2415cf4cb0c58aadf69172b89c0a5a99ec92cf3ef7810",
+      "upstream_path": "List/non_ip/my_us.conf"
+    },
+    "sr/non_ip/neteasemusic.conf": {
+      "behavior": "rule-set",
+      "bytes": 608,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 5,
+      "sha256": "07ade2e8ab802aad1d649e8d034304f44e8907bd19f0a3d6b3cd0ce6e076ce57",
+      "upstream_path": "List/non_ip/neteasemusic.conf"
+    },
+    "sr/non_ip/reject-drop.conf": {
+      "behavior": "rule-set",
+      "bytes": 1439,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 32,
+      "sha256": "adf0b9008856ac23a4d32c7d6c49fe7af08e597da268de9175da0b2ef067c5f3",
+      "upstream_path": "List/non_ip/reject-drop.conf"
+    },
+    "sr/non_ip/reject-no-drop.conf": {
+      "behavior": "rule-set",
+      "bytes": 2102,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 52,
+      "sha256": "d8ef8213b11eace8aa6491612cc2f822c06c58776a6cf6636277e246fedd5759",
+      "upstream_path": "List/non_ip/reject-no-drop.conf"
+    },
+    "sr/non_ip/reject-url-regex.conf": {
+      "behavior": "rule-set",
+      "bytes": 12200,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 177,
+      "sha256": "3da53258526dc0000aabbbb41acc76a11a0207e0fea2211c9352922bd0cb68bf",
+      "upstream_path": "List/non_ip/reject-url-regex.conf"
+    },
+    "sr/non_ip/reject.conf": {
+      "behavior": "rule-set",
+      "bytes": 13775,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 378,
+      "sha256": "8db07ba36be0826fdde4a829f5910b9a6381265e2dec0bfdadb35fc6fba0754e",
+      "upstream_path": "List/non_ip/reject.conf"
+    },
+    "sr/non_ip/sogouinput.conf": {
+      "behavior": "rule-set",
+      "bytes": 879,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 15,
+      "sha256": "68bbdb2a96fa16e3f05cc0aaa6adaf9a1d98d0755b9ea6b333c06666dc81a0cd",
+      "upstream_path": "List/non_ip/sogouinput.conf"
+    },
+    "sr/non_ip/stream.conf": {
+      "behavior": "rule-set",
+      "bytes": 10577,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 339,
+      "sha256": "5fb7f9113a36eb9ac5e3fe8f3588e0259edaebccce5e27e18db6172c27c891ac",
+      "upstream_path": "List/non_ip/stream.conf"
+    },
+    "sr/non_ip/stream_biliintl.conf": {
+      "behavior": "rule-set",
+      "bytes": 616,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 7,
+      "sha256": "a1a01421c7a697b9bc545d058171139daadfa58554d86c164f97fa5f1a92e34c",
+      "upstream_path": "List/non_ip/stream_biliintl.conf"
+    },
+    "sr/non_ip/stream_eu.conf": {
+      "behavior": "rule-set",
+      "bytes": 704,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 11,
+      "sha256": "afb05a1551b025867e4cc43529968e8e8c563caff11c8e4d612d2b91171169cb",
+      "upstream_path": "List/non_ip/stream_eu.conf"
+    },
+    "sr/non_ip/stream_hk.conf": {
+      "behavior": "rule-set",
+      "bytes": 1558,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 37,
+      "sha256": "2c1bce9c1cc8f47cc0b5e2b8a41a4c476622992ee3590355b272a1929cddaefe",
+      "upstream_path": "List/non_ip/stream_hk.conf"
+    },
+    "sr/non_ip/stream_jp.conf": {
+      "behavior": "rule-set",
+      "bytes": 1221,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 28,
+      "sha256": "6d9bccc801b10b9f9195a3274c3e86665b40234dd2f777943cd36b3506096752",
+      "upstream_path": "List/non_ip/stream_jp.conf"
+    },
+    "sr/non_ip/stream_kr.conf": {
+      "behavior": "rule-set",
+      "bytes": 527,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 4,
+      "sha256": "c657f71b31b53e8b4344d052fdaf4bd295ff5f8ca63ef8093251a63b712fae3c",
+      "upstream_path": "List/non_ip/stream_kr.conf"
+    },
+    "sr/non_ip/stream_tw.conf": {
+      "behavior": "rule-set",
+      "bytes": 1612,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 39,
+      "sha256": "244f5a011018f2c2ecedc6e8dc6a4637c4b224531719bd26fdafeac8d186ec16",
+      "upstream_path": "List/non_ip/stream_tw.conf"
+    },
+    "sr/non_ip/stream_us.conf": {
+      "behavior": "rule-set",
+      "bytes": 1869,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 50,
+      "sha256": "70ac905b27dad066ee6c33225cdbc83a2e7ca23ab69e6889220aa26749e69a40",
+      "upstream_path": "List/non_ip/stream_us.conf"
+    },
+    "sr/non_ip/telegram.conf": {
+      "behavior": "rule-set",
+      "bytes": 834,
+      "format": "conf",
+      "license": "AGPL-3.0",
+      "rule_count": 15,
+      "sha256": "c9a9f62feb3215ac8d3583d4d0666ae3000474fdc0a404b4208d643c0a1724ff",
+      "upstream_path": "List/non_ip/telegram.conf"
+    }
+  },
+  "mihomo_version": "Mihomo Meta v1.19.35 linux amd64 with go1.26.12 Sat Dec 12 09:31:06 UTC 2026",
+  "schema_version": 2,
+  "sha256": {
+    "mihomo/domainset/apple_cdn.mrs": "c4764c0af9fa01f46156695b0fee81e584d823e154cb303d140a731f02d93392",
+    "mihomo/domainset/cdn.mrs": "44d09892da1bff856a6844c9778839b341385ff0b8d5643081a9c72e330da9e8",
+    "mihomo/domainset/clash_fake_ip_filter.mrs": "79cf0575c5043acbb65ba937a2e81209452def6891ca4704334e4e0c3e399156",
+    "mihomo/domainset/download.mrs": "f9ca94e69cc8f3578e55e3f94311ba9c3347fb9040d3a3b82028299523d62f70",
+    "mihomo/domainset/game-download.mrs": "2067b160ae367dae0c8f9fc95365cbf6134b790d4f9d63b9c2e23c6c5897303b",
+    "mihomo/domainset/icloud_private_relay.mrs": "fb0b2ff751887e71f3895501ce01f9b1f96ccf27d36ed3bb79fd940f636327a2",
+    "mihomo/domainset/reject.mrs": "275bcf845beddab89c33c0c3a08f82091a4b1016ef27e9280e298c851e22e13d",
+    "mihomo/domainset/reject_extra.mrs": "cf24b47769848565682b3661de29249dcda94f9ac91cfdc50fbea0cb13ff3b2b",
+    "mihomo/domainset/reject_phishing.mrs": "fd9aa8aece994baee03b36bafcc000b5b6eb7237a4fbec4641c86d2bdd77a492",
+    "mihomo/domainset/speedtest.mrs": "4c385e36def7e9438e12917c7f89182bf08031fcd1f3df65e0dce840529e7172",
+    "mihomo/ip/ai.txt": "b749dfd41e30e54e69e246e68922b824539ba2b4e6ae4d242ef2a095886757f8",
+    "mihomo/ip/apple_services.txt": "d0b84d31025e401ae95ad1a3a880f80ad3a38d2f1bc568a8b7f45f33ff92bb87",
+    "mihomo/ip/cdn.txt": "672f68ce05abedf511c6b0c1df061d4c5eda74e84ef82332a13cb617e441acbc",
+    "mihomo/ip/china_ip.mrs": "ea296e016208a1e06cf47be2e4dd9fa28b128c5d1cc7cd8b6e66c833681b15db",
+    "mihomo/ip/china_ip_ipv6.mrs": "ee5eaca8039f1cb1c1daa7754e9327a80d823ce77e542c75b7cccc1e42492066",
+    "mihomo/ip/domestic.txt": "e15e2f9dfb28db74a41fac84745b1cd726311131d9a54c2b3ff95db0e1110a77",
+    "mihomo/ip/download.txt": "dd1c51d734086b24c3308f689687004d62dec62dee1355f80c50ae7fe9d0cb69",
+    "mihomo/ip/lan.txt": "ffd194e4fc600069f9142e05a760bb39c2d1a51962b16544ca155d7b8e0ef658",
+    "mihomo/ip/neteasemusic.txt": "24e5efe6876a25de125647b3ea799a0561df4fceef881e3c2156f475ceb45064",
+    "mihomo/ip/reject.txt": "79496d681172d8937eff176781c26ef24ae86111ba33b3789f11982e2a086622",
+    "mihomo/ip/stream.txt": "5513da732db3fdc162e41685c87d15a090d99514d08cd0359d76fe78f4c5eb0f",
+    "mihomo/ip/stream_biliintl.txt": "3374bd8c037a5e97cf93540ea75e3b84afbf84d5be1e08c4529dd813af4313ce",
+    "mihomo/ip/stream_eu.txt": "ada9df385dcc759afbb4fa98092616dee5eec2eac55f27218a380ba9ea7bfdcc",
+    "mihomo/ip/stream_hk.txt": "a5dd25cb5bf6f063c216c31f813912134a70b752d24f803ff54a7974414364d3",
+    "mihomo/ip/stream_jp.txt": "30ce1477c8151051a3fee6356af13b7cb37bd2d9224e197b47452c716fb9178c",
+    "mihomo/ip/stream_kr.txt": "e97cd992d3e4a89604547d98bb7808a10dd2b7fd0c465a8d6468685f75af1e20",
+    "mihomo/ip/stream_tw.txt": "5a9627fd8e63b5f097c446dd3eecb10ec7e8c0a1a436561bb592befffc2cb85d",
+    "mihomo/ip/stream_us.txt": "337615a3dfae9ba055fdbe1fbd9cf7c785e3a2fec5520f48ecb6fb56f30517f6",
+    "mihomo/ip/telegram.txt": "3c1ad41b409d0e7f1192bd9a2e6b5145592ce32fcf541a421aee28fed6d40abf",
+    "mihomo/ip/telegram_asn.txt": "1c2a574b369dd7d7762e0c196983c9c45f2b666f17209474c46d0577aec4e298",
+    "mihomo/ip/teleproto.txt": "3ed76634d0b6a4aeb7a9ed9d7d6a81bdfc8b34e4a6a65f61a562f18ddd920a94",
+    "mihomo/non_ip/ai.txt": "108f79409ce07e312e00308c5e780c507bf91fd360f7f63bfc74ec37af792398",
+    "mihomo/non_ip/apple_cn.txt": "d3ff77f2cd869f4054f6d0aff4bc1c11c7715e5c28de4f0b8af05602b59c5370",
+    "mihomo/non_ip/apple_intelligence.txt": "2fc8b47e9504682238dd197e4f99ad8aef6b1182e450febe991c4c9d527bff03",
+    "mihomo/non_ip/apple_services.txt": "b667482fb6d54a362d366f64c8cbc7156666e86a6c3d4e78ebd5d902bfd049a9",
+    "mihomo/non_ip/cdn.txt": "1c2ed9e3409a11d783f9320d7a5e6036bf35ac9e4d74c7bc9722d6db4977cd7a",
+    "mihomo/non_ip/cloudmounter.txt": "b0f920488d2fae9c07690f21d82dbe00b9746b392860786b2df74092e83aba70",
+    "mihomo/non_ip/direct.txt": "c5720abbbe3f61ca16036e1f167bd1370621e6db8bf16a3bcfddd22ee22a29c5",
+    "mihomo/non_ip/domestic.txt": "231db75b132b800bfcbdb5e871e19fe0f7c2423808cfc9aa8c533b7b855d74c2",
+    "mihomo/non_ip/domestic_cdn.txt": "7c566cb41f41b51328e4586511f215e7436cefdc80b179c0ca20f92cd64b6f6a",
+    "mihomo/non_ip/download.txt": "6dc4a07e3889b7d7d2c47b61d49bc32c49400615dfc1ee5b16f6ac85080fabe6",
+    "mihomo/non_ip/gitlab.txt": "0f5ba318d801cc34116861818a933f73013c22a5a47ae76aac6b10615ccaf129",
+    "mihomo/non_ip/global.txt": "3cffdceca1e36f65d37619b1b47af4a9019424bd59c97ea8a408a4d38ee39376",
+    "mihomo/non_ip/lan.txt": "68963030d848916178bef6f392d611e307b38eae147bf5ab416f43ebe008922d",
+    "mihomo/non_ip/microsoft.txt": "3de90401acbd7b9d4ea9cd4b81569ad719060530e7018a0ad5b4aa26d8341f76",
+    "mihomo/non_ip/microsoft_cdn.txt": "5c57848548b04ed99b524e8dceb9e478f9250347d7422da423794ba1f9eb417d",
+    "mihomo/non_ip/my_direct.txt": "dc813f0b8171e8e5f395b8767ef182616f31b415dbc87513841c66606abb373f",
+    "mihomo/non_ip/my_git.txt": "064669df99847b37f45aeacb258e88b57fbca195ed88dbf04d448fa09febd242",
+    "mihomo/non_ip/my_plus.txt": "f3b41cfe916ca14ff2b06bca6de27f709078d6172ec7680598c2a16f18788278",
+    "mihomo/non_ip/my_proxy.txt": "5968b792ece8492b1902806550fd07465c05c73e5382a4dbb0934bbfada3cfd7",
+    "mihomo/non_ip/my_reject.txt": "f64697781bdd8240b07487ce26ca0accab70b7bd0d64a41d16f34e0cad375489",
+    "mihomo/non_ip/my_tw.txt": "2e2086c9785bcfc85aeca04d178812b2482cf948d489e13a2f074d6314d4b666",
+    "mihomo/non_ip/my_us.txt": "42cf8aba4e1f14a852d2415cf4cb0c58aadf69172b89c0a5a99ec92cf3ef7810",
+    "mihomo/non_ip/neteasemusic.txt": "c74c688d5da438d518f479ad641a43a39066478388de86158b92ab6e82e150dd",
+    "mihomo/non_ip/reject-drop.txt": "adf0b9008856ac23a4d32c7d6c49fe7af08e597da268de9175da0b2ef067c5f3",
+    "mihomo/non_ip/reject-no-drop.txt": "ac359fc942ab1eab21c9751c1f212a3cd7eb27ad65c32d4394e7c1e851ab6148",
+    "mihomo/non_ip/reject-url-regex.txt": "e0116d49d8cdc927782ff0a2de1fe4b85d697798c1fac75a0ac9a20d1c0ea910",
+    "mihomo/non_ip/reject.txt": "311f9ddd227e92f4daf7416e7f1c55b6a2ce76b4a7f9d20f16815d9cfa1f2c35",
+    "mihomo/non_ip/sogouinput.txt": "590c21f4574db0cc1e1c934f9ad25175c8491179dcd0241eae8e076761741be4",
+    "mihomo/non_ip/stream.txt": "1e51fd1d4d85a88f9b6c734e931ec0b2618187e5c8ba566147462e2b1204a304",
+    "mihomo/non_ip/stream_biliintl.txt": "a1a01421c7a697b9bc545d058171139daadfa58554d86c164f97fa5f1a92e34c",
+    "mihomo/non_ip/stream_eu.txt": "25b9c778f9da40fefa28c44f965ce19e2439cc53e1fa30cf77e82d7f78a379db",
+    "mihomo/non_ip/stream_hk.txt": "994312995f0e54d63e51ad7b7e64f4e9a0ee8c4c1af4f5d6bf401ef47a12607e",
+    "mihomo/non_ip/stream_jp.txt": "fbf96e995ec2ef3090fe8166245e7a9578f3a96cd13058e822e6e5f263b19179",
+    "mihomo/non_ip/stream_kr.txt": "ce71fd8529783bc13c36d7fa3335aaed56c153f027b35861a451a423337dbb43",
+    "mihomo/non_ip/stream_tw.txt": "f052dc9ce25821916ef579a275dabb9d47c33385bf15323025d5f9f8eda13d78",
+    "mihomo/non_ip/stream_us.txt": "fc72fe3a5eb5c75cdf4440c8122e8eb422aefc9ea29ed6c2858adcf114f84836",
+    "mihomo/non_ip/telegram.txt": "c9a9f62feb3215ac8d3583d4d0666ae3000474fdc0a404b4208d643c0a1724ff",
+    "sr/domainset/apple_cdn.conf": "8f3cf3dd85ffd66f0bad07f73bd105ea7f499d5fd2773538beaae399e76a3641",
+    "sr/domainset/cdn.conf": "bcf2caac2ff73794e5e3e1fab48657281cf15620d6ecd4f6e856b06a5118986c",
+    "sr/domainset/download.conf": "ed66d3d951ab9294b0a29ebf6af7a0034d7362353b4acfd0ea870155c3e1dd14",
+    "sr/domainset/game-download.conf": "fcb468fdb736d3a053b1d594bac8c8688fe694d177df7996b05c8f9bdfdc9713",
+    "sr/domainset/icloud_private_relay.conf": "39c16f98f7866a2bb1c79703b67fc843484787076cc26aab2fba67843d0cad42",
+    "sr/domainset/reject.conf": "46dffe7aade5395341382f6acd898724a2dc290af9ee99782cd68fbda9872a4d",
+    "sr/domainset/reject_extra.conf": "9ecaf1d324243533342e5343b72b51305d4966179b4106b8c5f7b04f88919aa1",
+    "sr/domainset/reject_phishing.conf": "09417d5ea42c29b31bdb2e0504ff3865471b9256de6c57e03206fc88fd7a944e",
+    "sr/domainset/speedtest.conf": "191390e66c0dea3726aa29cd2877632af878f311568a19f0b1212f376bcf2fbc",
+    "sr/ip/ai.conf": "b749dfd41e30e54e69e246e68922b824539ba2b4e6ae4d242ef2a095886757f8",
+    "sr/ip/apple_services.conf": "d0b84d31025e401ae95ad1a3a880f80ad3a38d2f1bc568a8b7f45f33ff92bb87",
+    "sr/ip/cdn.conf": "672f68ce05abedf511c6b0c1df061d4c5eda74e84ef82332a13cb617e441acbc",
+    "sr/ip/china_ip.conf": "181b7e0d2b79085b06ff1bcf72123b8ce613b46e0910eb4609187bc826aaf4c8",
+    "sr/ip/china_ip_ipv6.conf": "07eee9d3a2b0144bac3033575e3020bde4f3771d6dc093151ec0a0f166c343b7",
+    "sr/ip/domestic.conf": "e15e2f9dfb28db74a41fac84745b1cd726311131d9a54c2b3ff95db0e1110a77",
+    "sr/ip/download.conf": "dd1c51d734086b24c3308f689687004d62dec62dee1355f80c50ae7fe9d0cb69",
+    "sr/ip/lan.conf": "ffd194e4fc600069f9142e05a760bb39c2d1a51962b16544ca155d7b8e0ef658",
+    "sr/ip/neteasemusic.conf": "24e5efe6876a25de125647b3ea799a0561df4fceef881e3c2156f475ceb45064",
+    "sr/ip/reject.conf": "79496d681172d8937eff176781c26ef24ae86111ba33b3789f11982e2a086622",
+    "sr/ip/stream.conf": "5513da732db3fdc162e41685c87d15a090d99514d08cd0359d76fe78f4c5eb0f",
+    "sr/ip/stream_biliintl.conf": "3374bd8c037a5e97cf93540ea75e3b84afbf84d5be1e08c4529dd813af4313ce",
+    "sr/ip/stream_eu.conf": "ada9df385dcc759afbb4fa98092616dee5eec2eac55f27218a380ba9ea7bfdcc",
+    "sr/ip/stream_hk.conf": "a5dd25cb5bf6f063c216c31f813912134a70b752d24f803ff54a7974414364d3",
+    "sr/ip/stream_jp.conf": "30ce1477c8151051a3fee6356af13b7cb37bd2d9224e197b47452c716fb9178c",
+    "sr/ip/stream_kr.conf": "e97cd992d3e4a89604547d98bb7808a10dd2b7fd0c465a8d6468685f75af1e20",
+    "sr/ip/stream_tw.conf": "5a9627fd8e63b5f097c446dd3eecb10ec7e8c0a1a436561bb592befffc2cb85d",
+    "sr/ip/stream_us.conf": "337615a3dfae9ba055fdbe1fbd9cf7c785e3a2fec5520f48ecb6fb56f30517f6",
+    "sr/ip/telegram.conf": "3c1ad41b409d0e7f1192bd9a2e6b5145592ce32fcf541a421aee28fed6d40abf",
+    "sr/ip/telegram_asn.conf": "1c2a574b369dd7d7762e0c196983c9c45f2b666f17209474c46d0577aec4e298",
+    "sr/ip/teleproto.conf": "3ed76634d0b6a4aeb7a9ed9d7d6a81bdfc8b34e4a6a65f61a562f18ddd920a94",
+    "sr/non_ip/ai.conf": "235c63db85c703a8d9ba0296d0cdd25a6d9cec536a28205d1e10d4f30d2fd8f9",
+    "sr/non_ip/apple_cn.conf": "d3ff77f2cd869f4054f6d0aff4bc1c11c7715e5c28de4f0b8af05602b59c5370",
+    "sr/non_ip/apple_intelligence.conf": "2fc8b47e9504682238dd197e4f99ad8aef6b1182e450febe991c4c9d527bff03",
+    "sr/non_ip/apple_services.conf": "b667482fb6d54a362d366f64c8cbc7156666e86a6c3d4e78ebd5d902bfd049a9",
+    "sr/non_ip/cdn.conf": "1c2ed9e3409a11d783f9320d7a5e6036bf35ac9e4d74c7bc9722d6db4977cd7a",
+    "sr/non_ip/cloudmounter.conf": "3e0d5c0668535d923cb6d05c6d9340e7f8b81fac1052d6810646969049b53525",
+    "sr/non_ip/direct.conf": "4011fbeaae88692b9e54cc53ff7aa3c2f03fd22feba9ffb8aaf96f713c99aff9",
+    "sr/non_ip/domestic.conf": "2db55c064ee39f3dbde572d995939efb75e75444a8a8318618318d52747c709d",
+    "sr/non_ip/domestic_cdn.conf": "7c566cb41f41b51328e4586511f215e7436cefdc80b179c0ca20f92cd64b6f6a",
+    "sr/non_ip/download.conf": "4e34576e81852d50ea93bf03b82cbf0fdb9a5ff8b665e01a316db10a11c8c970",
+    "sr/non_ip/gitlab.conf": "0f5ba318d801cc34116861818a933f73013c22a5a47ae76aac6b10615ccaf129",
+    "sr/non_ip/global.conf": "3dabca55e62d6388ccd5a84d095d35ec05faf12e95446c3f38389307de350ad3",
+    "sr/non_ip/lan.conf": "68963030d848916178bef6f392d611e307b38eae147bf5ab416f43ebe008922d",
+    "sr/non_ip/microsoft.conf": "3de90401acbd7b9d4ea9cd4b81569ad719060530e7018a0ad5b4aa26d8341f76",
+    "sr/non_ip/microsoft_cdn.conf": "94aa601efac152425b7a7cbaed893dd5d8383a34464b88937b1d0a788fa72627",
+    "sr/non_ip/my_direct.conf": "dc813f0b8171e8e5f395b8767ef182616f31b415dbc87513841c66606abb373f",
+    "sr/non_ip/my_git.conf": "064669df99847b37f45aeacb258e88b57fbca195ed88dbf04d448fa09febd242",
+    "sr/non_ip/my_plus.conf": "f3b41cfe916ca14ff2b06bca6de27f709078d6172ec7680598c2a16f18788278",
+    "sr/non_ip/my_proxy.conf": "5968b792ece8492b1902806550fd07465c05c73e5382a4dbb0934bbfada3cfd7",
+    "sr/non_ip/my_reject.conf": "01c21c22cf5c7089ffe17163862f61c4345322b6b260ce70a00122085c48334a",
+    "sr/non_ip/my_tw.conf": "2e2086c9785bcfc85aeca04d178812b2482cf948d489e13a2f074d6314d4b666",
+    "sr/non_ip/my_us.conf": "42cf8aba4e1f14a852d2415cf4cb0c58aadf69172b89c0a5a99ec92cf3ef7810",
+    "sr/non_ip/neteasemusic.conf": "07ade2e8ab802aad1d649e8d034304f44e8907bd19f0a3d6b3cd0ce6e076ce57",
+    "sr/non_ip/reject-drop.conf": "adf0b9008856ac23a4d32c7d6c49fe7af08e597da268de9175da0b2ef067c5f3",
+    "sr/non_ip/reject-no-drop.conf": "d8ef8213b11eace8aa6491612cc2f822c06c58776a6cf6636277e246fedd5759",
+    "sr/non_ip/reject-url-regex.conf": "3da53258526dc0000aabbbb41acc76a11a0207e0fea2211c9352922bd0cb68bf",
+    "sr/non_ip/reject.conf": "8db07ba36be0826fdde4a829f5910b9a6381265e2dec0bfdadb35fc6fba0754e",
+    "sr/non_ip/sogouinput.conf": "68bbdb2a96fa16e3f05cc0aaa6adaf9a1d98d0755b9ea6b333c06666dc81a0cd",
+    "sr/non_ip/stream.conf": "5fb7f9113a36eb9ac5e3fe8f3588e0259edaebccce5e27e18db6172c27c891ac",
+    "sr/non_ip/stream_biliintl.conf": "a1a01421c7a697b9bc545d058171139daadfa58554d86c164f97fa5f1a92e34c",
+    "sr/non_ip/stream_eu.conf": "afb05a1551b025867e4cc43529968e8e8c563caff11c8e4d612d2b91171169cb",
+    "sr/non_ip/stream_hk.conf": "2c1bce9c1cc8f47cc0b5e2b8a41a4c476622992ee3590355b272a1929cddaefe",
+    "sr/non_ip/stream_jp.conf": "6d9bccc801b10b9f9195a3274c3e86665b40234dd2f777943cd36b3506096752",
+    "sr/non_ip/stream_kr.conf": "c657f71b31b53e8b4344d052fdaf4bd295ff5f8ca63ef8093251a63b712fae3c",
+    "sr/non_ip/stream_tw.conf": "244f5a011018f2c2ecedc6e8dc6a4637c4b224531719bd26fdafeac8d186ec16",
+    "sr/non_ip/stream_us.conf": "70ac905b27dad066ee6c33225cdbc83a2e7ca23ab69e6889220aa26749e69a40",
+    "sr/non_ip/telegram.conf": "c9a9f62feb3215ac8d3583d4d0666ae3000474fdc0a404b4208d643c0a1724ff"
+  },
+  "skipped_deprecated": [
+    "Clash/domainset/reject_sukka.txt",
+    "Clash/non_ip/apple_cdn.txt",
+    "Clash/non_ip/global_plus.txt",
+    "List/domainset/reject_sukka.conf",
+    "List/non_ip/apple_cdn.conf",
+    "List/non_ip/global_plus.conf"
+  ],
+  "upstream_commit": "05c3b41246d16d2e66a5801fde06b6ac7dfb25c6",
+  "upstream_repo": "https://github.com/SukkaLab/ruleset.skk.moe"
+}

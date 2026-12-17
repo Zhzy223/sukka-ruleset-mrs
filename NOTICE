@@ -1,0 +1,41 @@
+Sukka Ruleset 的 Clash 与 List 镜像及 mihomo MRS 构建
+第三方归属与许可声明
+
+本仓库全部规则数据来自 Sukka Ruleset。镜像覆盖 Clash 与 List 的 domainset、non_ip 和 ip 活跃规则，提供非官方 mihomo .mrs 构建，不提供任何担保。
+
+1. Sukka Ruleset
+
+作者与维护者：Sukka（https://skk.moe）
+源仓库：https://github.com/SukkaW/Surge
+同步镜像：https://github.com/SukkaLab/ruleset.skk.moe
+官方站点：https://ruleset.skk.moe
+
+本仓库构建代码，以及除下列 4 份中国大陆 IPv4/IPv6 CIDR 文件外的全部镜像规则文件，采用 GNU Affero General Public License v3.0（AGPL-3.0），与上游 SukkaW/Surge 一致。
+
+以下文件采用 Creative Commons Attribution-ShareAlike 2.0（CC BY-SA 2.0）：
+
+- mihomo/ip/china_ip.mrs（Mainland China IPv4 CIDR）。
+- mihomo/ip/china_ip_ipv6.mrs（Mainland China IPv6 CIDR）。
+- sr/ip/china_ip.conf（Mainland China IPv4 CIDR）。
+- sr/ip/china_ip_ipv6.conf（Mainland China IPv6 CIDR）。
+
+其中 .mrs 文件派生自 Sukka Ruleset 的 Clash/ip/china_ip.txt 与 Clash/ip/china_ip_ipv6.txt，sr/ 文件保留上游 Surge 列表内容与声明。
+
+2. 中国大陆 IP 上游数据来源
+
+以下来源由 Sukka Ruleset 的中国大陆 IP 规则文件头引用：
+
+- https://chnroutes2.cdn.skk.moe/chnroutes.txt
+- https://github.com/gaoyifan/china-operator-ip
+
+3. 转换工具
+
+CI 使用 MetaCubeX/mihomo v1.19.35 将规则编译为 .mrs，并在发布前验证解码往返的集合等价性。
+
+项目：MetaCubeX/mihomo
+仓库：https://github.com/MetaCubeX/mihomo
+许可：GNU General Public License v3.0（GPL-3.0）
+
+4. 上游声明保留
+
+文本文件逐字节保留上游文件头、水印及许可。MRS 保留规则数据及其中的水印域名，二进制格式不含注释。原文件可按 manifest.json 的 upstream_commit 与 upstream_path 在上游仓库查阅。LICENSE 收录 AGPL-3.0。CC BY-SA 2.0 全文见 https://creativecommons.org/licenses/by-sa/2.0/legalcode 。
