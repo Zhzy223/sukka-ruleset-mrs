@@ -272,7 +272,7 @@ class SpecAndValidationTests(HardeningCase):
 
         cases = (
             ([make("mrs")] + [make("text")] * 56 + [make("conf")] * 67,
-             "mihomo .mrs count 1 is below minimum 12"),
+             "mihomo .mrs count 1 is below minimum 11"),
             ([make("mrs")] * 12 + [make("conf")] * 67,
              "mihomo .txt count 0 is below minimum 56"),
             ([make("mrs")] * 12 + [make("text")] * 56,

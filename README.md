@@ -22,7 +22,7 @@ https://zhzy223.github.io/sukka-ruleset-mrs
 
 ### mihomo `.mrs` 二进制规则
 
-- `mihomo/domainset/` 下全部活跃规则：`apple_cdn`、`cdn`、`clash_fake_ip_filter`、`download`、`game-download`、`icloud_private_relay`、`reject`、`reject_extra`、`reject_phishing`、`speedtest`，文件名均以 `.mrs` 结尾，使用 `behavior: domain, format: mrs`。
+- `mihomo/domainset/` 下全部活跃规则：`apple_cdn`、`cdn`、`download`、`game-download`、`icloud_private_relay`、`reject`、`reject_extra`、`reject_phishing`、`speedtest`，文件名均以 `.mrs` 结尾，使用 `behavior: domain, format: mrs`。
 - `mihomo/ip/china_ip.mrs` 与 `mihomo/ip/china_ip_ipv6.mrs`，使用 `behavior: ipcidr, format: mrs`。
 
 例如，`apple_cdn` 的订阅地址为：
