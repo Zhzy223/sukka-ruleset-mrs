@@ -436,6 +436,15 @@ def _find_header_end(lines: list[str], upstream_path: str) -> int:
     return header_end
 
 
+# The new upstream pipeline dropped its synthetic DOMAIN marker from
+# these text-only sets. Keep their URLs and bytes, never synthesize rules.
+KNOWN_EMPTY_TEXT = frozenset(
+    f"{side}/ip/stream_{region}.{ext}"
+    for side, ext in (("Clash", "txt"), ("List", "conf"))
+    for region in ("eu", "hk", "jp", "kr", "tw", "us")
+) | {"Clash/non_ip/cloudmounter.txt", "Clash/non_ip/reject-url-regex.txt"}
+
+
 def _collect_rule_rows(
     lines: list[str], header_end: int, upstream_path: str
 ) -> tuple[list[str], int]:
@@ -477,7 +486,12 @@ def parse_and_validate_file(raw: bytes, *, upstream_path: str) -> ParsedRuleFile
     license_id = _parse_license(lines, upstream_path)
     size_header = _parse_size(lines, upstream_path)
     header_end = _find_header_end(lines, upstream_path)
-    rows, body_count = _collect_rule_rows(lines, header_end, upstream_path)
+    if (size_header == 0 and upstream_path in KNOWN_EMPTY_TEXT
+            and header_end == len(lines) - 2
+            and lines[-1] == "################## EOF ##################"):
+        rows, body_count = [], 0
+    else:
+        rows, body_count = _collect_rule_rows(lines, header_end, upstream_path)
     _validate_size_bounds(size_header, len(rows), body_count, upstream_path)
     validated_rows = tuple(rows)
     validate_rows(spec, validated_rows)
@@ -1213,7 +1227,8 @@ def _validate_spec_metadata(path: str, meta: dict, spec: RuleFileSpec) -> None:
         raise ValidationError(f"manifest.json: inconsistent metadata for {path}")
     if spec.format != meta["format"]:
         raise ValidationError(f"manifest.json: inconsistent metadata for {path}")
-    if type(meta["rule_count"]) is not int or meta["rule_count"] <= 0:
+    minimum = 0 if spec.upstream_path in KNOWN_EMPTY_TEXT else 1
+    if type(meta["rule_count"]) is not int or meta["rule_count"] < minimum:
         raise ValidationError(f"manifest.json: inconsistent metadata for {path}")
 
 
@@ -1245,6 +1260,10 @@ def _verify_file_contents(
         raise ValidationError(
             f"{path}: byte size mismatch (manifest {meta['bytes']}, actual {len(data)})"
         )
+    if spec.upstream_path in KNOWN_EMPTY_TEXT:
+        parsed = parse_and_validate_file(data, upstream_path=spec.upstream_path)
+        if parsed.deprecated or parsed.rule_count != meta["rule_count"]:
+            raise ValidationError(f"{path}: inconsistent rule count")
     actual_sha = _sha256_hex(data)
     if actual_sha != meta["sha256"]:
         raise ValidationError(
