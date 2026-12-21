@@ -483,6 +483,45 @@ class BuildTestCase(unittest.TestCase):
         self.assertFalse(out.exists())
 
 
+class EmptyTextTests(unittest.TestCase):
+    def test_known_empty_text_and_recovery(self):
+        for path in sorted(build_rules.KNOWN_EMPTY_TEXT):
+            with self.subTest(path=path):
+                for rows in ([], ["DOMAIN,example.com"]):
+                    raw = rule_file_bytes("Regional", rows)
+                    parsed = build_rules.parse_and_validate_file(raw, upstream_path=path)
+                    self.assertFalse(parsed.deprecated)
+                    self.assertEqual(parsed.rule_count, len(rows))
+                    self.assertNotEqual(parsed.spec.format, "mrs")
+
+    def test_reject_damaged_or_unexpected_empty(self):
+        path = "Clash/ip/stream_eu.txt"
+        empty = rule_file_bytes("Regional", [])
+        for name, data in (
+            (path, b""),
+            (path, empty[:-10]),
+            (path, rule_file_bytes("Regional", [], size=1)),
+            (path, rule_file_bytes("Regional", ["DOMAIN,example.com"], size=0)),
+            (path, rule_file_bytes("Regional", [], trailing_comments=("# hidden",))),
+            ("Clash/ip/ai.txt", empty),
+            ("List/non_ip/cloudmounter.conf", empty),
+            ("Clash/domainset/cdn.txt", empty),
+        ):
+            with self.subTest(name=name, data=data), self.assertRaises(build_rules.ValidationError):
+                build_rules.parse_and_validate_file(data, upstream_path=name)
+
+    def test_empty_manifest_must_match_payload(self):
+        spec = build_rules.spec_for_upstream_path("List/ip/stream_eu.conf")
+        raw = rule_file_bytes("Regional", [])
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root) / spec.output_path
+            target.parent.mkdir(parents=True)
+            target.write_bytes(raw)
+            meta = dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest(), rule_count=1)
+            with self.assertRaisesRegex(build_rules.ValidationError, "inconsistent rule count"):
+                build_rules._verify_file_contents(Path(root), spec.output_path, spec, meta)
+
+
 class FullBuildTests(BuildTestCase):
     def test_full_build_verify_and_preservation(self):
         upstream = UPSTREAM_DIR

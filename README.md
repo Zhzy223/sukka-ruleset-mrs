@@ -160,3 +160,7 @@ python3 build_rules.py verify --out-dir dist --source-dir _upstream --upstream-c
 - 本仓库构建脚本，以及除下列 4 份中国大陆 IP 文件外的全部规则文件，采用 **AGPL-3.0**，与上游 `SukkaW/Surge` 一致。
 - `mihomo/ip/china_ip.mrs`、`mihomo/ip/china_ip_ipv6.mrs`、`sr/ip/china_ip.conf`、`sr/ip/china_ip_ipv6.conf` 采用 **CC BY-SA 2.0**。上游数据来源包括 <https://chnroutes2.cdn.skk.moe/chnroutes.txt> 与 <https://github.com/gaoyifan/china-operator-ip>。
 - CI 使用的转换程序 [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) 采用 **GPL-3.0**。
+
+### 上游空集合
+
+上游移除占位域名后，六个地区（EU、HK、JP、KR、TW、US）的双端流媒体 IP 文本及 Clash 的 cloudmounter、reject-url-regex 可能暂时没有规则。仅对 `KNOWN_EMPTY_TEXT` 中的路径接受完整文件头、明确的 `# Size: 0` 和紧随头部的 EOF。保留原文、原 URL 和清单中的真实零计数，恢复有规则时自动正常发布。零字节、截断、未批准的空集和空 MRS 源仍阻止发布。新增例外前需核对上游历史和客户端兼容性。
