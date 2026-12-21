@@ -967,6 +967,15 @@ class ValidationRejectionTests(BuildTestCase):
         destination.write_bytes(rule_file_bytes("Tiny", ["+.example.com"]))
         self.assert_rejected(fixture, r"below minimum")
 
+    def test_snapshot_after_fake_ip_filter_removal(self):
+        fixture = self.make_compact_fixture("new-inventory")
+        (fixture / "Clash/domainset/clash_fake_ip_filter.txt").unlink()
+        dist, manifest = self.build(fixture, "new-dist")
+        self.assertEqual(manifest["counts"]["mihomo_mrs"], 11)
+        self.assertEqual(build_rules.verify_dir(dist), manifest)
+        (fixture / "Clash/domainset/apple_cdn.txt").rename(fixture / "Clash/domainset/other.txt")
+        self.assert_rejected(fixture, "missing.*apple_cdn")
+
     def test_rejects_single_missing_file_from_baseline(self):
         for index, rel in enumerate(
             (

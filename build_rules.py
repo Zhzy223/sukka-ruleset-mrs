@@ -18,7 +18,14 @@ UPSTREAM_REPO = "https://github.com/SukkaLab/ruleset.skk.moe"
 SCHEMA_VERSION = 2
 SIDES = ("Clash", "List")
 LAYERS = ("domainset", "non_ip", "ip")
-MIN_MIHOMO_MRS = 12
+# Non-Git snapshots cannot prove completeness via an upstream Git tree.
+REQUIRED_MRS = frozenset(
+    f"mihomo/domainset/{name}.mrs" for name in (
+        "apple_cdn", "cdn", "download", "game-download", "icloud_private_relay",
+        "reject", "reject_extra", "reject_phishing", "speedtest",
+    )
+) | {"mihomo/ip/china_ip.mrs", "mihomo/ip/china_ip_ipv6.mrs"}
+MIN_MIHOMO_MRS = len(REQUIRED_MRS)
 MIN_MIHOMO_TXT = 56
 MIN_SR_CONF = 67
 
@@ -760,11 +767,18 @@ def _load_and_validate_source(
     return is_git, source_files, raw_files, parsed_files, skipped_deprecated, active_specs
 
 
+def _require_mrs_paths(paths: set[str]) -> None:
+    missing = REQUIRED_MRS - paths
+    if missing:
+        raise ValidationError(f"below minimum MRS inventory: missing {sorted(missing)}")
+
+
 def validate_minimum_counts(specs: list[RuleFileSpec]) -> None:
     mrs_count = sum(1 for spec in specs if spec.format == "mrs")
     txt_count = sum(1 for spec in specs if spec.format == "text")
     sr_count = sum(1 for spec in specs if spec.format == "conf")
     _validate_count_minimums(mrs_count, txt_count, sr_count)
+    _require_mrs_paths({spec.output_path for spec in specs})
 
 
 def _run_mihomo(command: list[str], *, timeout: int = 60) -> subprocess.CompletedProcess[str]:
@@ -1201,6 +1215,7 @@ def _verify_manifest_counts(
             expected_counts["mihomo_txt"],
             expected_counts["sr_conf"],
         )
+        _require_mrs_paths(expected_paths)
 
 
 def _validate_published_path(path: str) -> None:
